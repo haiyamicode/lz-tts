@@ -15,7 +15,7 @@ from .japanese import normalize_japanese
 from .khmer import normalize_khmer
 from .korean import normalize_korean
 from .romance import normalize_french, normalize_spanish
-from .speakable import speakable_caps_runs, speakable_word_slashes
+from .speakable import speakable_word_slashes
 from .spoken import verbalize_spoken_text
 from .thai import normalize_thai
 from .vietnamese import normalize_vietnamese
