@@ -69,9 +69,16 @@ def test_rewrite_finds_a_slash_between_two_rewrites():
         ("en", "Weights are in kg, sold by the kg.", "Weights are in kilograms, sold by the kilogram."),
         ("de", "1 kWh kostet 30 Cent/kWh.", "eine Kilowattstunde kostet dreißig Cent pro Kilowattstunde."),
         ("es", "Una finca de 1 ha y 500 ml de agua.", "Una finca de una hectárea y quinientos mililitros de agua."),
+        ("en", "The car hit 186 mph on the straight.", "The car hit one hundred and eighty-six miles per hour on the straight."),
+        ("en", "Steak is $12/lb this week.", "Steak is twelve dollars per pound this week."),
+        ("en", "He is 6 ft 2 in tall.", "He is six feet two inches tall."),
+        ("en", "Use a 10 foot pole.", "Use a ten foot pole."),
+        ("en", "Preheat to 350 °F for 40 min.", "Preheat to three hundred and fifty degrees Fahrenheit for forty minutes."),
+        ("en", "The flat is 900 sq ft, not 5 in a row.", "The flat is nine hundred square feet, not five in a row."),
     ],
 )
 def test_front_end_in_context(language, text, spoken):
     from src.piper.semantic_classifier import get_semantic_classifier
 
     assert verbalize_in_context([(text, language)], get_semantic_classifier(device="cpu")) == [spoken]
+

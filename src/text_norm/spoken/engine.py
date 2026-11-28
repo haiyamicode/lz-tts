@@ -122,7 +122,35 @@ _COMMON_MEASUREMENT_UNIT_ALIASES = {
     "kwh": "kwh",
     "ghz": "ghz",
     "mhz": "mhz",
+    "lb": "lb",
+    "lbs": "lb",
+    "oz": "oz",
+    "fl oz": "fl oz",
+    "fl. oz.": "fl oz",
+    "fl. oz": "fl oz",
+    "ft": "ft",
+    "yd": "yd",
+    "yds": "yd",
+    "gal": "gal",
+    "ft²": "ft²",
+    "sq ft": "ft²",
+    "sq. ft.": "ft²",
+    "sq. ft": "ft²",
+    "sqft": "ft²",
+    "psi": "psi",
+    "℉": "°f",
+    "mph": "mph",
+    "kph": "kph",
+    "mpg": "mpg",
+    "hr": "hr",
+    "hrs": "hr",
+    "min": "min",
+    "mins": "min",
+    "sec": "sec",
+    "secs": "sec",
 }
+# Units read as a rate of two others: 60 mph is sixty miles per hour, in each language's rate grammar.
+_COMPOUND_UNITS = {"mph": ("mi", "h"), "kph": ("km", "h"), "mpg": ("mi", "gal")}
 # Only as written: 5 W but not "5 w", 16 GB but not "16 gb"; m2 but not the M2 chip.
 _CASE_SENSITIVE_MEASUREMENT_UNIT_ALIASES = {
     "W": "w",
@@ -132,6 +160,8 @@ _CASE_SENSITIVE_MEASUREMENT_UNIT_ALIASES = {
     "TB": "tb",
     "MP": "mp",
     "°C": "°c",
+    "°F": "°f",
+    "ft2": "ft²",
     "m2": "m²",
     "cm2": "cm²",
     "km2": "km²",
@@ -253,9 +283,17 @@ _NUMBER_RE = re.compile(
 # is written as; single letters, all-caps (MB Bank, the M2 chip) and "mm" (a hum) stay.
 _BARE_UNIT_RE = re.compile(
     rf"(?:(?<![\w/])|(?<=\w/)|(?<=[{_CJK_SCRIPT}]))"
-    r"(?P<unit>kWh|kwh|mAh|GHz|ghz|MHz|mhz|°C|cm²|km²|cm³|cm2|km2|cm3|m²|m³|m2|m3|Kg|kg|Km|km|cm|mg|mL|ml)"
+    r"(?P<unit>kWh|kwh|mAh|GHz|ghz|MHz|mhz|°C|°F|℉|cm²|km²|cm³|cm2|km2|cm3|m²|m³|m2|m3|Kg|kg|Km|km|cm|mg|mL|ml"
+    r"|MPH|mph|kph|mpg|lbs|lb|fl oz|oz|sq ft|sqft|ft²|yds|yd|psi)"
     rf"(?:{_TOKEN_RIGHT_BOUNDARY}|{_SLASH_WORD_AHEAD})"
 )
+# "in" is a preposition unless nothing it could govern follows (12 in., 12 in x 8 in) or it ends a
+# height in feet (6 ft 2 in tall); "5 in a row" and "3 in 10" stay.
+_INCH_RE = re.compile(
+    rf"{_TOKEN_LEFT_BOUNDARY}(?:(?P<feet>{_NUMERIC_TOKEN})\s*(?:ft|feet|foot)\.?\s+)?"
+    rf"(?P<number>{_NUMERIC_TOKEN})\s*in(?![\w-])"
+)
+_INCH_FOLLOWS_RE = re.compile(r"\s*(?:$|[^\w\s-]|[x×]\s*\d)")
 # Words after which a bare unit means one of it: "per kg", "by the kg", "/kg".
 _ONE_UNIT_BEFORE = {
     "en": ("per", "a", "an", "each", "every", "the"),
@@ -542,7 +580,28 @@ def _currency_match_words(match: re.Match[str], language: str) -> str:
     )
 
 
+def _denominator_word(key: str, language: str) -> str:
+    return _RATE_DENOMINATOR_WORDS[language].get(key) or _UNIT_SINGULAR_WORDS.get(language, {}).get(
+        key, _UNIT_WORDS[language][key]
+    )
+
+
+def _compound_words(raw: str | None, unit_key: str, language: str) -> str:
+    """mph and the like through the language's rate template; no number = the unit alone."""
+    numerator_key, denominator_key = _COMPOUND_UNITS[unit_key]
+    numerator = _UNIT_WORDS[language][numerator_key]
+    if raw is not None and _is_one(raw, language):
+        numerator = _UNIT_SINGULAR_WORDS.get(language, {}).get(numerator_key, numerator)
+    quantity = "" if raw is None else _unit_quantity_words(raw, numerator_key, language)
+    words = _RATE_TEMPLATES[language].format(
+        quantity=quantity, numerator=numerator, denominator=_denominator_word(denominator_key, language)
+    )
+    return re.sub(r"\s+", " ", words).strip()
+
+
 def _unit_words(raw: str, unit_key: str, language: str) -> str:
+    if unit_key in _COMPOUND_UNITS:
+        return _compound_words(raw, unit_key, language)
     unit = _UNIT_WORDS[language][unit_key]
     if _is_one(raw, language):
         unit = _UNIT_SINGULAR_WORDS.get(language, {}).get(unit_key, unit)
@@ -558,6 +617,8 @@ def unit_word(token: str, language: str) -> str | None:
     if language not in _UNIT_WORDS:
         return None
     unit_key = _canonical_measurement_unit(token, language)
+    if unit_key in _COMPOUND_UNITS:
+        return _compound_words(None, unit_key, language)
     if unit_key is not None and unit_key in _UNIT_WORDS[language]:
         return _UNIT_SINGULAR_WORDS.get(language, {}).get(unit_key, _UNIT_WORDS[language][unit_key])
     denominator = _COMMON_RATE_DENOMINATOR_ALIASES.get(token) or _RATE_DENOMINATOR_ALIASES[language].get(token)
@@ -566,6 +627,8 @@ def unit_word(token: str, language: str) -> str | None:
 
 def _bare_unit_words(match: re.Match[str], language: str) -> str:
     unit_key = _canonical_measurement_unit(match.group("unit"), language)
+    if unit_key in _COMPOUND_UNITS:
+        return _compound_words(None, unit_key, language)
     if unit_key is None or unit_key not in _UNIT_WORDS[language]:
         return match.group(0)
     before, _ = context(match.string, match.start(), match.end())
@@ -583,6 +646,12 @@ def _unit_quantity_words(raw: str, unit_key: str, language: str) -> str:
         and unit_key in _UNIT_FEMININE_ONE.get(language, frozenset())
     ):
         return _FEMININE_ONE_WORD[language]
+    cardinal_words = _LOCALES[language].cardinal_words
+    parsed = _parse_number(raw, language) if cardinal_words is not None else None
+    if parsed is not None and parsed[1] is None and parsed[0] >= 0 and not (len(raw) > 1 and raw.startswith("0")):
+        # The numeral a counter takes: 两公里, 두 시간.
+        if not (_is_one(raw, language) and _LOCALES[language].one_quantity_word is not None):
+            return cardinal_words(parsed[0], "", " " + _UNIT_WORDS[language][unit_key])
     return _quantity_words(raw, language)
 
 
@@ -604,7 +673,28 @@ def _unit_match_words(match: re.Match[str], language: str) -> str:
     unit_key = _canonical_measurement_unit(match.group("unit"), language)
     if unit_key is None:
         return match.group(0)
-    return _unit_words(match.group("number"), unit_key, language)
+    if _UNIT_ALIASES[language].get(match.group("unit").casefold()) == unit_key and not (
+        match.group("unit").casefold() in _COMMON_MEASUREMENT_UNIT_ALIASES
+    ):
+        # Written as a word (a 10 foot pole, 1 kilometres): only the number is read.
+        return _join_quantity_unit(
+            _unit_quantity_words(match.group("number"), unit_key, language), match.group("unit"), language
+        )
+    words = _unit_words(match.group("number"), unit_key, language)
+    # sq. ft. takes its last dot; a sentence that ended on it gets it back.
+    if match.group("unit").endswith(".") and re.match(r"\s*(?:$|[A-ZÀ-Ý\"'”’)])", match.string[match.end():]):
+        words += "."
+    return words
+
+
+def _inch_match_words(match: re.Match[str], language: str) -> str:
+    feet = match.group("feet")
+    if feet is None and not _INCH_FOLLOWS_RE.match(match.string, match.end()):
+        return match.group(0)
+    inches = _unit_words(match.group("number"), "in", language)
+    if feet is None:
+        return inches
+    return f"{_unit_words(feet, 'ft', language)} {inches}"
 
 
 def _rate_match_words(match: re.Match[str], language: str) -> str:
@@ -618,7 +708,7 @@ def _rate_match_words(match: re.Match[str], language: str) -> str:
     ) or _RATE_DENOMINATOR_ALIASES[language].get(
         normalized_denominator
     )
-    if numerator_key is None or denominator_key is None:
+    if numerator_key not in _UNIT_WORDS[language] or denominator_key is None:
         return match.group(0)
 
     numerator = _UNIT_WORDS[language][numerator_key]
@@ -1059,6 +1149,10 @@ def verbalize_spoken_traced(
             _PERCENT_WORDS[base],
             base,
         ),
+    )
+    normalized = normalized.sub(
+        _INCH_RE,
+        lambda match: _inch_match_words(match, base),
     )
     normalized = normalized.sub(
         _UNIT_RE,
