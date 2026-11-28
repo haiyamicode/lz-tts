@@ -8,7 +8,6 @@ from datetime import date
 from .base import RuleContext
 
 _NUMERIC_TOKEN = r"\d+(?:(?:[.,])\d+)*"
-_OR_RE = re.compile(r"(?<!\w)anh\s*/\s*chị(?!\w)", re.IGNORECASE)
 _LEGAL_DOCUMENT_RE = re.compile(
     r"(?<![\w/])"
     r"(?P<number>\d{1,4})\s*/\s*"
@@ -38,12 +37,6 @@ _PERCENT_PER_YEAR_RE = re.compile(
     r"(?![\w/])",
     re.IGNORECASE,
 )
-
-
-def _preserve_initial_case(source: str, replacement: str) -> str:
-    if source and source[0].isupper():
-        return replacement[0].upper() + replacement[1:]
-    return replacement
 
 
 def _legal_document_words(
@@ -91,10 +84,6 @@ def _currency_per_kg_words(
 
 
 def apply(text: str, context: RuleContext) -> str:
-    text = _OR_RE.sub(
-        lambda match: _preserve_initial_case(match.group(0), "anh hoặc chị"),
-        text,
-    )
     text = _LEGAL_DOCUMENT_RE.sub(
         lambda match: _legal_document_words(match, context),
         text,

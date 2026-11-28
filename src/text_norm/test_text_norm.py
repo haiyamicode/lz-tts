@@ -480,7 +480,7 @@ class TestTextNorm(unittest.TestCase):
                 "vi-VN",
             ),
             (
-                "Chào anh hoặc chị, giá ba mươi nghìn đồng một ki lô gam, "
+                "Chào anh/chị, giá ba mươi nghìn đồng một ki lô gam, "
                 "lãi suất năm phần trăm một năm."
             ),
         )

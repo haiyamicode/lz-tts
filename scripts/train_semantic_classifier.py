@@ -78,6 +78,8 @@ PROBES = {
         ("en", "Send the invoice ASAP, it is LATE.", "Send the invoice ASAP, it is late."),
         ("vi", "NÊN THI IELTS HAY TOEIC?", "Nên thi IELTS hay TOEIC?"),
         ("vi", "AI CŨNG MUỐN DÙNG AI", "Ai cũng muốn dùng AI"),
+        ("vi", "Hôm nay ai cũng bàn về AI ở văn phòng", "Hôm nay ai cũng bàn về AI ở văn phòng"),
+        ("en", "Ask anyone at NASA about it", "Ask anyone at NASA about it"),
         ("es", "EL FMI Y EL BID ADVIERTEN A ARGENTINA", "El FMI y el BID advierten a Argentina"),
         ("es", "Pagué la multa de la DGT ayer.", "Pagué la multa de la DGT ayer."),
         ("pt", "O STJ E O TSE DECIDEM HOJE", "O STJ e o TSE decidem hoje"),
