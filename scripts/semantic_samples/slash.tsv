@@ -402,3 +402,70 @@ vi	Thuê xe máy 150 ⟦nghìn/ngày:P⟧.
 vi	Nước suối 5 ⟦nghìn/chai:P⟧.
 vi	Chanh 30 nghìn ⟦đồng/kg:P⟧
 vi	Bánh mì 20 ⟦nghìn/ổ:P⟧.
+vi	Kính gửi ⟦ông/bà:C⟧, phí dịch vụ là 200 nghìn ⟦đồng/tháng:P⟧, tính từ kỳ sau.
+vi	Thưa ⟦anh/chị:C⟧, gói vay này có lãi ⟦8%/năm:P⟧ và phí 50 nghìn ⟦đồng/lần:P⟧.
+vi	Giá thép 15 ⟦triệu/tấn:P⟧, ⟦anh/chị:C⟧ muốn đặt bao nhiêu?
+vi	Xin chào ⟦quý anh/chị:C⟧, xe chạy tối đa 80 ⟦km/h:P⟧ trên tuyến này.
+vi	Mời ⟦các anh/chị:C⟧ xem bảng giá: cam 40 ⟦nghìn/kg:P⟧, bưởi 60 ⟦nghìn/quả:P⟧.
+vi	⟦Bạn/em:C⟧ nhớ uống thuốc 2 ⟦lần/ngày:P⟧ nhé.
+vi	Các ⟦thầy/cô:C⟧ dạy 18 ⟦tiết/tuần:P⟧, lương 40 ⟦triệu/năm:P⟧.
+vi	Chuyến bay ⟦Hà Nội/Đà Lạt:J⟧ có giá 1,2 ⟦triệu/vé:P⟧.
+vi	Sản phẩm có màu ⟦đen/trắng:C⟧, giá 300 ⟦nghìn/chiếc:P⟧.
+vi	Phòng đơn 500 ⟦nghìn/đêm:P⟧, ⟦ông/bà:C⟧ có thể thanh toán bằng thẻ.
+vi	Nộp hồ sơ ⟦trực tiếp/trực tuyến:C⟧, lệ phí 100 ⟦nghìn/bộ:P⟧.
+vi	Áp suất lốp 2,2 ⟦kg/cm2:P⟧, ⟦anh/em:C⟧ kiểm tra giúp mình.
+en	Dear ⟦Sir/Madam:C⟧, the fee is ⟦$20/month:P⟧, billed at ⟦$0.10/minute:P⟧ after that.
+en	Parking costs ⟦$3/hour:P⟧; ⟦he/she:C⟧ can also buy a pass at ⟦$40/month:P⟧.
+en	Each ⟦student/teacher:C⟧ gets 5 ⟦GB/day:P⟧ of data at no cost.
+en	The ⟦Paris/Lyon:J⟧ train runs at 300 ⟦km/h:P⟧ and costs €45 a seat.
+en	Prices: apples ⟦$2/lb:P⟧, pears ⟦$3/lb:P⟧, sold by ⟦him/her:C⟧ at the stall.
+en	Choose ⟦red/blue:C⟧, both cost ⟦$15/unit:P⟧.
+en	Every ⟦parent/guardian:C⟧ pays ⟦$12/week:P⟧ for lunch.
+de	Sehr geehrte ⟦Damen/Herren:C⟧, die Miete beträgt 12 ⟦Euro/m²:P⟧ und 3 ⟦Euro/Tag:P⟧ fürs Parken.
+de	Der ⟦Mieter/Vermieter:C⟧ zahlt 0,30 ⟦Euro/kWh:P⟧ für Strom.
+de	Die Strecke ⟦Berlin/Hamburg:J⟧ fährt man mit 200 ⟦km/h:P⟧.
+fr	⟦Madame/Monsieur:C⟧, le tarif est de 15 ⟦euros/mois:P⟧, puis 2 ⟦euros/jour:P⟧.
+fr	Le ⟦client/la cliente:C⟧ paie 3 ⟦euros/kg:P⟧ pour les pommes.
+es	⟦Señor/señora:C⟧, el plan cuesta 10 ⟦euros/mes:P⟧ con 5 ⟦GB/día:P⟧.
+es	Cada ⟦alumno/alumna:C⟧ paga 20 ⟦euros/semana:P⟧ por el comedor.
+it	Gentile ⟦cliente/utente:C⟧, la tariffa è di 0,25 ⟦euro/kWh:P⟧.
+pt	⟦Senhor/senhora:C⟧, a diária custa 120 ⟦reais/dia:P⟧ e o estacionamento 10 ⟦reais/hora:P⟧.
+es	⟦Querido/a:C⟧ amigo, te escribo desde Madrid.
+es	⟦Estimado/a:C⟧ socio, la cuota sube a 30 ⟦euros/mes:P⟧.
+es	Todos ⟦los/as:C⟧ ⟦alumnos/as:C⟧ deben traer el libro.
+es	El ⟦profesor/a:C⟧ cobra 25 ⟦euros/hora:P⟧.
+es	Cada ⟦vecino/vecina:C⟧ paga 40 ⟦euros/trimestre:P⟧.
+pt	⟦Prezado/a:C⟧ cliente, sua fatura é de 90 ⟦reais/mês:P⟧.
+pt	⟦Caro/a:C⟧ aluno, a aula custa 50 ⟦reais/hora:P⟧.
+pt	Os ⟦moradores/moradoras:C⟧ pagam 2 ⟦reais/litro:P⟧ de água.
+it	⟦Caro/a:C⟧ collega, la quota è di 10 ⟦euro/mese:P⟧.
+it	Ogni ⟦studente/studentessa:C⟧ paga 3 ⟦euro/pasto:P⟧.
+fr	Chaque ⟦étudiant/e:C⟧ paie 5 ⟦euros/repas:P⟧.
+fr	⟦Cher/chère:C⟧ abonné, l'offre passe à 20 ⟦euros/mois:P⟧.
+fr	Les ⟦voisins/voisines:C⟧ paient 2 ⟦euros/m³:P⟧ d'eau.
+fr	Bonjour à tous les ⟦parents/tuteurs:C⟧ : la cantine coûte 4 ⟦euros/jour:P⟧.
+de	Liebe ⟦Kolleginnen/Kollegen:C⟧, die Kantine kostet 5 ⟦Euro/Tag:P⟧.
+de	Alle ⟦Lehrer/innen:C⟧ bekommen 20 ⟦Euro/Monat:P⟧ Zuschuss.
+de	Jede ⟦Mitarbeiterin/jeder Mitarbeiter:C⟧ erhält 30 ⟦Tage/Jahr:P⟧ Urlaub.
+de	Die ⟦Schüler/innen:C⟧ zahlen 2 ⟦Euro/Fahrt:P⟧.
+en	Each ⟦worker/freelancer:C⟧ is paid ⟦$25/hour:P⟧.
+en	All ⟦tenants/owners:C⟧ pay ⟦$50/month:P⟧ for parking.
+en	Every ⟦nurse/doctor:C⟧ on call gets ⟦$100/shift:P⟧.
+vi	Mỗi ⟦công nhân/kỹ sư:C⟧ được thưởng 2 ⟦triệu/tháng:P⟧.
+vi	⟦Cô/chú:C⟧ mua rau đi, 10 ⟦nghìn/bó:P⟧ thôi.
+vi	⟦Bố/mẹ:C⟧ ơi, xăng lên 25 ⟦nghìn/lít:P⟧ rồi.
+vi	⟦Học sinh/sinh viên:C⟧ đóng 300 ⟦nghìn/kỳ:P⟧.
+es	Encuentra el menú en ⟦restaurantelola.es/carta:S⟧ desde hoy.
+es	Inscríbete gratis en ⟦miescuela.mx/cursos:S⟧ antes del lunes.
+es	Las ofertas están en ⟦tiendaverde.com/rebajas:S⟧, a 5 ⟦euros/kg:P⟧.
+pt	Veja as receitas em ⟦cozinhafacil.com.br/doces:S⟧ toda semana.
+pt	Os horários estão em ⟦metrolisboa.pt/horarios:S⟧.
+it	Trovi il programma su ⟦festivalroma.it/eventi:S⟧.
+it	Prenota su ⟦hotelmare.it/camere:S⟧ a 90 ⟦euro/notte:P⟧.
+fr	Toutes les recettes sur ⟦mamaison.fr/desserts:S⟧ chaque mardi.
+fr	Le formulaire est sur ⟦mairie-lyon.fr/inscription:S⟧.
+de	Alle Termine unter ⟦stadtbad.de/kurse:S⟧ ansehen.
+de	Die Speisekarte steht auf ⟦cafemueller.at/karte:S⟧.
+en	Grab the slides at ⟦mysite.io/talks:S⟧ after the session.
+en	Sign up at ⟦bakeclub.co.uk/join:S⟧, it costs ⟦£5/month:P⟧.
+vi	Đặt bàn tại ⟦nhahangxanh.vn/dat-ban:S⟧ nhé ⟦anh/chị:C⟧.
