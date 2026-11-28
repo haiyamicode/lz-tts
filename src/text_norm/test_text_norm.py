@@ -123,7 +123,7 @@ class TestTextNorm(unittest.TestCase):
     def test_vietnamese_grouped_and_decimal_numbers(self):
         self.assertEqual(
             normalize_text("Nhận 1.000.000 đô, giá 3.14.", "vi-VN"),
-            "Nhận một triệu đô, giá ba phẩy mười bốn.",
+            "Nhận một triệu đô, giá ba phẩy một bốn.",
         )
 
     def test_vietnamese_mixed_context_replacement_input(self):
@@ -225,7 +225,7 @@ class TestTextNorm(unittest.TestCase):
             ),
             (
                 "Mở mười bốn giờ ba mươi, tải hai mươi ba ki lô gam, "
-                "pin ba mươi phần trăm, giá mười hai phẩy năm mươi đô la."
+                "pin ba mươi phần trăm, giá mười hai phẩy năm không đô la."
             ),
         )
         self.assertEqual(

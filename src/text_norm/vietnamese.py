@@ -23,15 +23,24 @@ def vietnamese_number_words(value: int | float) -> str:
     return _TERMINAL_FOUR_AFTER_TENS_RE.sub(r"\1 mươi tư", words)
 
 
+_DIGIT_WORDS = ("không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín")
+
+
+def _decimal_words(raw: str) -> str:
+    # The fraction is read digit by digit as written: 12,99 "mười hai phẩy chín chín",
+    # 36,80 "... phẩy tám không" (num2words rounds to two places and reads them as a number).
+    integer, fraction = re.split(r"[.,]", raw, maxsplit=1)
+    digits = " ".join(_DIGIT_WORDS[int(digit)] for digit in fraction)
+    return f"{vietnamese_number_words(int(integer))} phẩy {digits}"
+
+
 def _number_to_words(match: re.Match[str]) -> str:
     raw = match.group(1)
     if _GROUPED_NUMBER_RE.fullmatch(raw):
-        value = int(re.sub(r"[.,]", "", raw))
-    elif _DECIMAL_RE.fullmatch(raw):
-        value = float(raw.replace(",", "."))
-    else:
-        value = int(raw)
-    return vietnamese_number_words(value)
+        return vietnamese_number_words(int(re.sub(r"[.,]", "", raw)))
+    if _DECIMAL_RE.fullmatch(raw):
+        return _decimal_words(raw)
+    return vietnamese_number_words(int(raw))
 
 
 def _round_the_clock_to_words(match: re.Match[str]) -> str:
