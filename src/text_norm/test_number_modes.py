@@ -9,7 +9,7 @@ from src.text_norm.spoken import verbalize_in_context, verbalize_spoken_text
 def picked(*modes):
     """The modes a classifier picked, in span order."""
 
-    def number_modes(text, spans):
+    def number_modes(text, spans, _sources):
         assert len(spans) == len(modes), [text[start:end] for start, end in spans]
         return list(modes)
 

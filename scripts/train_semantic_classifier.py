@@ -179,7 +179,7 @@ def spoken(item: dict, labels: list[str]) -> str:
     """A number sample read with these modes (spans the engine finds on its own read as cardinals)."""
     modes = dict(zip(item["spans"], labels))
     return verbalize_spoken_text(
-        item["text"], item["language"], lambda _, spans: [modes.get(span, "cardinal") for span in spans]
+        item["text"], item["language"], lambda _, spans, _sources: [modes.get(span, "cardinal") for span in spans]
     )
 
 

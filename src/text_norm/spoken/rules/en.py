@@ -6,6 +6,7 @@ import re
 
 from num2words import num2words
 
+from ..traced import Traced
 from .base import RuleContext
 
 _Q_AND_A_RE = re.compile(r"(?<!\w)Q\s*&\s*A(?!\w)", re.IGNORECASE)
@@ -35,14 +36,14 @@ def _decade_words(match: re.Match[str]) -> str:
     return f"{words[:-1]}ies" if words.endswith("y") else f"{words}s"
 
 
-def apply(text: str, context: RuleContext) -> str:
-    text = _Q_AND_A_RE.sub("Q and A", text)
-    text = _DECADE_RE.sub(_decade_words, text)
-    return _ORDINAL_RE.sub(
+def apply(text: Traced, context: RuleContext) -> Traced:
+    text = text.sub(_Q_AND_A_RE, "Q and A")
+    text = text.sub(_DECADE_RE, _decade_words)
+    return text.sub(
+        _ORDINAL_RE,
         lambda match: num2words(
             int(match.group("number")),
             lang="en",
             to="ordinal",
         ),
-        text,
     )

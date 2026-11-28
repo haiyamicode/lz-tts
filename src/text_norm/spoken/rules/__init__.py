@@ -5,10 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from . import en, fr, vi, zh
+from ..traced import Traced
 from .base import RuleContext
 from .romance import ordinal_indicator_rule
 
-LanguageRule = Callable[[str, RuleContext], str]
+LanguageRule = Callable[[Traced, RuleContext], Traced]
 
 LANGUAGE_RULES: dict[str, LanguageRule] = {
     "en": en.apply,
@@ -22,10 +23,10 @@ LANGUAGE_RULES: dict[str, LanguageRule] = {
 
 
 def apply_language_rules(
-    text: str,
+    text: Traced,
     language: str,
     context: RuleContext,
-) -> str:
+) -> Traced:
     rule = LANGUAGE_RULES.get(language)
     return rule(text, context) if rule is not None else text
 

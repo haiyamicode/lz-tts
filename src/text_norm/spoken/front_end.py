@@ -18,10 +18,10 @@ is not touched).
 from __future__ import annotations
 
 import re
-from bisect import bisect_left
 from typing import Any, Optional, Sequence
 
-from .engine import unit_word, verbalize_spoken_text
+from .engine import unit_word, verbalize_spoken_traced
+from .traced import Traced
 
 PER_WORDS = {
     "en": "per",
@@ -49,81 +49,14 @@ def _lower(word: str, language: str) -> str:
 
 
 _UNIT_AFTER_SLASH = re.compile(r"°?[^\W\d_]\w*")
-_TOKEN = re.compile(r"\w+|\s+|[^\w\s]")
-_ANCHOR_CHARS = 4  # an anchor holds a word and at least this many characters
-_SOURCE_REACH = 128  # how many source tokens a rewritten stretch may run
-_TARGET_REACH = 1024  # how many tokens its rewrite may run (a long digit string read digit by digit)
 
 
-def _resync(
-    source: list[str], target: list[str], where: dict[str, list[int]], i: int, j: int
-) -> Optional[tuple[int, int]]:
-    """The first token where ``source`` and ``target`` run together again after a rewrite.
-
-    Rewrites replace whole tokens (a number, a unit), so the earliest source token whose next
-    tokens (a word, ``_ANCHOR_CHARS`` characters) reappear soon after in the target is where the
-    texts agree again; whole tokens keep the "m" of "m2" off the "m" of its rewrite "mét".
-    """
-    for a in range(i, min(len(source), i + _SOURCE_REACH)):
-        k, chars, word = a, 0, False
-        while k < len(source) and (chars < _ANCHOR_CHARS or not word):
-            chars += len(source[k])
-            word = word or _is_word(source[k])
-            k += 1
-        key = source[a:k]
-        if k == len(source):  # the source's tail: it must end the target
-            b = len(target) - len(key)
-            if b >= j and target[b:] == key:
-                return a, b
-            continue
-        w = next(n for n, token in enumerate(key) if _is_word(token))  # look it up by its word
-        positions = where.get(key[w], [])
-        for n in range(bisect_left(positions, j + w), len(positions)):
-            b = positions[n] - w
-            if b >= j + _TARGET_REACH:
-                break
-            if target[b : b + len(key)] == key:
-                return a, b
-    return None
-
-
-def _is_word(token: str) -> bool:
-    return bool(re.match(r"\w", token))
-
-
-def _char_map(source: str, target: str) -> list[Optional[int]]:
-    """For each character of ``source``, its position in ``target`` when it survived unchanged.
-
-    ``target`` is ``source`` with local rewrites; a linear walk over tokens (difflib is
-    quadratic on long, repetitive texts) maps the tokens both share in order.
-    """
-    if source == target:
-        return list(range(len(source)))
-    src = [(m.start(), m.group()) for m in _TOKEN.finditer(source)]
-    tgt = [(m.start(), m.group()) for m in _TOKEN.finditer(target)]
-    src_tokens, tgt_tokens = [t for _, t in src], [t for _, t in tgt]
-    where: dict[str, list[int]] = {}
-    for b, token in enumerate(tgt_tokens):
-        where.setdefault(token, []).append(b)
-    mapping: list[Optional[int]] = [None] * len(source)
-    i = j = 0
-    while i < len(src) and j < len(tgt):
-        if src_tokens[i] == tgt_tokens[j]:
-            for offset in range(len(src_tokens[i])):
-                mapping[src[i][0] + offset] = tgt[j][0] + offset
-            i += 1
-            j += 1
-            continue
-        found = _resync(src_tokens, tgt_tokens, where, i, j)
-        if found is None:
-            break
-        # Rewrites never write a slash: one left between two of them (3 kg/cm2) is the same one.
-        slashes = [k for k in range(i, found[0]) if src_tokens[k] == "/"]
-        kept = [k for k in range(j, found[1]) if tgt_tokens[k] == "/"]
-        if len(slashes) == len(kept):
-            for a, b in zip(slashes, kept):
-                mapping[src[a][0]] = tgt[b][0]
-        i, j = found
+def _char_map(spoken: Traced, length: int) -> list[Optional[int]]:
+    """For each character of the written text, its position in the spoken text if the reader kept it."""
+    mapping: list[Optional[int]] = [None] * length
+    for position, source in enumerate(spoken.origin):
+        if source is not None:
+            mapping[source] = position
     return mapping
 
 
@@ -137,9 +70,9 @@ def _surviving_span(mapping: list[Optional[int]], start: int, end: int) -> Optio
     return positions[0], positions[-1] + 1
 
 
-def _rewrite(spoken: str, text: str, language: str, caps, slashes) -> str:
+def _rewrite(reader: Traced, text: str, language: str, caps, slashes) -> str:
     """Apply the case and slash readings to the spoken text, on spans it kept as written."""
-    mapping = _char_map(text, spoken)
+    spoken, mapping = reader.text, _char_map(reader, len(text))
     edits: list[tuple[int, int, str]] = []
     for start, end, case in caps:
         if case == "caps":
@@ -197,13 +130,11 @@ def verbalize_in_context(
         base = _base_language(language)
         modes = {(start, end): mode for start, end, mode in analysis.numbers}
 
-        def number_modes(display: str, spans: list[tuple[int, int]]) -> list[str]:
-            mapping = _char_map(display, text)
+        def number_modes(display: str, spans: list[tuple[int, int]], sources) -> list[str]:
             picked: list[Optional[str]] = []
             missing = []
-            for start, end in spans:
-                span = _surviving_span(mapping, start, end)
-                mode = modes.get(span) if span is not None else None
+            for (start, end), source in zip(spans, sources):
+                mode = modes.get(source)
                 if mode is None:
                     missing.append((start, end))
                 picked.append(mode)
@@ -212,7 +143,7 @@ def verbalize_in_context(
                 picked = [mode if mode is not None else next(labels) for mode in picked]
             return picked
 
-        spoken = verbalize_spoken_text(text, base, number_modes) if "number" in facets else text
+        spoken = verbalize_spoken_traced(text, base, number_modes) if "number" in facets else Traced(text)
         out.append(_rewrite(spoken, text, base, analysis.caps, analysis.slashes))
     return out
 

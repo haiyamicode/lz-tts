@@ -6,6 +6,7 @@ import re
 
 from num2words import num2words
 
+from ..traced import Traced
 from .base import RuleContext
 
 _FIRST_RE = re.compile(
@@ -29,25 +30,25 @@ def _preserve_initial_case(source: str, replacement: str) -> str:
     return replacement
 
 
-def apply(text: str, context: RuleContext) -> str:
-    text = _FIRST_RE.sub(
+def apply(text: Traced, context: RuleContext) -> Traced:
+    text = text.sub(
+        _FIRST_RE,
         lambda match: (
             "premier" if match.group("suffix").lower() == "er" else "première"
         ),
-        text,
     )
-    text = _ORDINAL_RE.sub(
+    text = text.sub(
+        _ORDINAL_RE,
         lambda match: num2words(
             int(match.group("number")),
             lang="fr",
             to="ordinal",
         ),
-        text,
     )
-    return _NUMERO_RE.sub(
+    return text.sub(
+        _NUMERO_RE,
         lambda match: (
             f"{_preserve_initial_case(match.group('label'), 'numéro')} "
             f"{context.spoken_number(match.group('number'))}"
         ),
-        text,
     )

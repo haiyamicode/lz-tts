@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from typing import Callable
+from typing import Callable, Optional
 
 from .rules import RuleContext, apply_language_rules
+from .locales.base import context
+from .traced import Traced
 
 from .locales import (
     ALL_DAY_WORDS as _ALL_DAY_WORDS,
@@ -286,7 +288,6 @@ _MACHINE_NUMERIC_RE = re.compile(
 # Only digits and number signs are folded to ASCII when numbers are read by
 # mode: the text's own punctuation (，。！) stays for the model.
 _FULLWIDTH_NUMERIC_RE = re.compile(r"[\uff04\uff05\uff0b\uff0d\uff0e\uff0f\uff10-\uff19]")
-_PLACEHOLDER_RE = re.compile("\ue000[A-Z]+\ue001")
 _DIGIT_RUN_RE = re.compile(r"\d+")
 _DASH_RE = re.compile(r"\s*[-‐‑‒–—]\s*")
 _ORDINAL_PERIOD_RE = re.compile(r"\.(?P<space>\s*)(?=\w)")
@@ -294,7 +295,8 @@ _UNSPACED_LANGUAGES = frozenset({"ja", "zh"})
 
 NUMBER_MODES = ("cardinal", "year", "ordinal", "digits")
 # (text, number spans) -> one of NUMBER_MODES per span.
-NumberModes = Callable[[str, list[tuple[int, int]]], list[str]]
+# (text, number spans, where each span came from in the source text if it was carried over whole) -> modes.
+NumberModes = Callable[[str, list[tuple[int, int]], list[Optional[tuple[int, int]]]], list[str]]
 _AMBIGUOUS_NUMERIC_RE = re.compile(
     rf"{_TOKEN_LEFT_BOUNDARY}\d+(?:\.\d+){{2,}}{_TOKEN_RIGHT_BOUNDARY}"
     rf"|{_TOKEN_LEFT_BOUNDARY}\d{{1,4}}[/-]\d{{1,2}}"
@@ -566,7 +568,7 @@ def _bare_unit_words(match: re.Match[str], language: str) -> str:
     unit_key = _canonical_measurement_unit(match.group("unit"), language)
     if unit_key is None or unit_key not in _UNIT_WORDS[language]:
         return match.group(0)
-    before = match.string[: match.start()]
+    before, _ = context(match.string, match.start(), match.end())
     previous = re.search(r"(\w+)\s*$", before)
     if before.endswith("/") or (
         previous is not None and previous.group(1).casefold() in _ONE_UNIT_BEFORE.get(language, ())
@@ -694,12 +696,12 @@ def _protect_if_unchanged(
 
 
 def _protect_spans(
-    text: str,
+    text: Traced,
     pattern: re.Pattern[str],
     protected: dict[str, str],
     *,
     allow_grouped_number: bool = True,
-) -> str:
+) -> Traced:
     def replace(match: re.Match[str]) -> str:
         value = match.group(0)
         if allow_grouped_number and re.fullmatch(r"\d+(?:\.\d+){2,}", value):
@@ -710,7 +712,7 @@ def _protect_spans(
                 return value
         return _store_protected(value, protected)
 
-    return pattern.sub(replace, text)
+    return text.sub(pattern, replace)
 
 
 def _mark_new_spans(
@@ -809,31 +811,22 @@ def _group_span_words(
 
 
 def _verbalize_numbers(
-    text: str,
+    text: Traced,
     language: str,
     protected: dict[str, str],
     deferred: dict[str, str],
     number_modes: NumberModes,
-) -> str:
+) -> Traced:
     """Read every number left in the text in the mode the classifier picks."""
-    pieces: list[str] = []
+    restored, spans_back = text.restore(protected)
+    display = restored.text
     # (start, end, kind) of restored spans in the display text: "frozen" spans
     # (URLs, versions) stay as written, "range"/"ambiguous" spans read by group.
     regions: list[tuple[int, int, str]] = []
-    cursor = 0
-    length = 0
-    for match in _PLACEHOLDER_RE.finditer(text):
-        pieces.append(text[cursor : match.start()])
-        length += match.start() - cursor
-        original = protected[match.group(0)]
-        kind = deferred.get(match.group(0), "frozen")
+    for start, end, placeholder in spans_back:
+        kind = deferred.get(placeholder, "frozen")
         if kind != "plain":
-            regions.append((length, length + len(original), kind))
-        pieces.append(original)
-        length += len(original)
-        cursor = match.end()
-    pieces.append(text[cursor:])
-    display = "".join(pieces)
+            regions.append((start, end, kind))
 
     def overlaps(start: int, end: int, spans) -> bool:
         return any(start < right and left < end for left, right, *_ in spans)
@@ -859,13 +852,14 @@ def _verbalize_numbers(
         spans.extend(
             match.span() for match in _DIGIT_RUN_RE.finditer(display, left, right)
         )
-    modes = iter(number_modes(display, spans) if spans else [])
+    sources = [restored.source_span(start, end) for start, end in spans]
+    modes = iter(number_modes(display, spans, sources) if spans else [])
 
     locale = _LOCALES[language]
     replacements: list[tuple[int, int, str]] = []
     for start, end, kind in items:
         raw = display[start:end]
-        before, after = display[:start], display[end:]
+        before, after = context(display, start, end)
         mode = None if kind == "spoken" else next(modes)
         if after.startswith("°") and locale.degree_words is not None:
             # 30° is degrees; 2° piano an ordinal where the sign stands for º.
@@ -915,27 +909,13 @@ def _verbalize_numbers(
             span_modes = ["digits"] * len(span_modes)
         try:
             words = _group_span_words(
-                span, span_modes, language, display[:left], display[right:]
+                span, span_modes, language, *context(display, left, right)
             )
         except (ArithmeticError, KeyError, NotImplementedError, OverflowError, ValueError):
             continue
         replacements.append((left, right, words))
 
-    replacements.sort()
-    output = []
-    cursor = 0
-    for start, end, words in replacements:
-        output.append(display[cursor:start])
-        output.append(words)
-        cursor = end
-    output.append(display[cursor:])
-    return "".join(output)
-
-
-def _restore_spans(text: str, protected: dict[str, str]) -> str:
-    for placeholder, original in protected.items():
-        text = text.replace(placeholder, original)
-    return text
+    return restored.splice(sorted(replacements))
 
 
 def verbalize_spoken_text(
@@ -943,6 +923,15 @@ def verbalize_spoken_text(
     language: str,
     number_modes: NumberModes | None = None,
 ) -> str:
+    """Expand unambiguous written forms for a TTS frontend without a TN stage (see ``verbalize_spoken_traced``)."""
+    return verbalize_spoken_traced(text, language, number_modes).text
+
+
+def verbalize_spoken_traced(
+    text: str,
+    language: str,
+    number_modes: NumberModes | None = None,
+) -> Traced:
     """Expand unambiguous written forms for a TTS frontend without a TN stage.
 
     With ``number_modes``, every number left after the fixed forms (clocks,
@@ -950,17 +939,21 @@ def verbalize_spoken_text(
     cardinal, year, ordinal or digit by digit, including ranges, dates, phone
     numbers and digits glued to words. Without it, bare numbers read as
     cardinals and ambiguous spans stay as written.
+
+    Each character of the result knows where it came from in ``text`` (``Traced.origin``), so the
+    front end can apply readings of the written text to it. Without ``number_modes`` the whole
+    text is NFKC-normalized first and origins point into that normalized text.
     """
     base = _base_language(language)
     if base not in _SUPPORTED_LANGUAGES:
-        return text
+        return Traced(text)
 
     if number_modes is None:
-        normalized = unicodedata.normalize("NFKC", text)
+        normalized = Traced(unicodedata.normalize("NFKC", text))
     else:
-        normalized = _FULLWIDTH_NUMERIC_RE.sub(
-            lambda match: unicodedata.normalize("NFKC", match.group(0)),
-            text,
+        # Full-width digits and signs normalize one to one: positions hold.
+        normalized = Traced(
+            _FULLWIDTH_NUMERIC_RE.sub(lambda match: unicodedata.normalize("NFKC", match.group(0)), text)
         )
     protected: dict[str, str] = {}
     # Placeholder -> "range" | "ambiguous" | "plain" for spans read by mode at
@@ -973,8 +966,8 @@ def verbalize_spoken_text(
         protected,
         allow_grouped_number=False,
     )
-    normalized = _ALL_DAY_RES[base].sub(_ALL_DAY_WORDS[base], normalized)
-    normalized = _ROUND_THE_CLOCK_RE.sub(_ROUND_THE_CLOCK_WORDS[base], normalized)
+    normalized = normalized.sub(_ALL_DAY_RES[base], _ALL_DAY_WORDS[base])
+    normalized = normalized.sub(_ROUND_THE_CLOCK_RE, _ROUND_THE_CLOCK_WORDS[base])
     normalized = apply_language_rules(
         normalized,
         base,
@@ -1002,17 +995,18 @@ def verbalize_spoken_text(
         protected,
     )
     _mark_new_spans(protected, deferred, first, "ambiguous")
-    normalized = _CARBON_DIOXIDE_RE.sub(_CARBON_DIOXIDE_WORDS[base], normalized)
-    normalized = _COMPACT_TECH_RE.sub(
+    normalized = normalized.sub(_CARBON_DIOXIDE_RE, _CARBON_DIOXIDE_WORDS[base])
+    normalized = normalized.sub(
+        _COMPACT_TECH_RE,
         lambda match: _compact_tech_words(
             match.group("number"),
             match.group("letter").upper(),
             base,
         ),
-        normalized,
     )
     first = len(protected)
-    normalized = _RANGE_RE.sub(
+    normalized = normalized.sub(
+        _RANGE_RE,
         lambda match: _protect_if_unchanged(
             match,
             _RANGE_WORDS[base].format(
@@ -1029,66 +1023,65 @@ def verbalize_spoken_text(
             else match.group(0),
             protected,
         ),
-        normalized,
     )
     _mark_new_spans(protected, deferred, first, "range")
 
-    normalized = _CLOCK_RES[base].sub(
+    normalized = normalized.sub(
+        _CLOCK_RES[base],
         lambda match: _clock_match_words(match, base),
-        normalized,
     )
     if _LOCALES[base].bare_hour_clock:
-        normalized = _BARE_HOUR_RE.sub(
+        normalized = normalized.sub(
+            _BARE_HOUR_RE,
             lambda match: _clock_words(int(match.group("hour")), None, None, base),
-            normalized,
         )
     first = len(protected)
-    normalized = _RATE_UNIT_RE.sub(
+    normalized = normalized.sub(
+        _RATE_UNIT_RE,
         lambda match: _protect_if_unchanged(
             match,
             _rate_match_words(match, base),
             protected,
         ),
-        normalized,
     )
-    normalized = _CURRENCY_RE.sub(
+    normalized = normalized.sub(
+        _CURRENCY_RE,
         lambda match: _protect_if_unchanged(
             match,
             _currency_match_words(match, base),
             protected,
         ),
-        normalized,
     )
-    normalized = _PERCENT_RE.sub(
+    normalized = normalized.sub(
+        _PERCENT_RE,
         lambda match: _join_quantity_unit(
             _spoken_number(match.group("number"), base),
             _PERCENT_WORDS[base],
             base,
         ),
-        normalized,
     )
-    normalized = _UNIT_RE.sub(
+    normalized = normalized.sub(
+        _UNIT_RE,
         lambda match: _protect_if_unchanged(
             match,
             _unit_match_words(match, base),
             protected,
         ),
-        normalized,
     )
-    normalized = _BARE_UNIT_RE.sub(
+    normalized = normalized.sub(
+        _BARE_UNIT_RE,
         lambda match: _bare_unit_words(match, base),
-        normalized,
     )
     if number_modes is not None:
         _mark_new_spans(protected, deferred, first, "plain")
         return _verbalize_numbers(
             normalized, base, protected, deferred, number_modes
         )
-    normalized = _NUMBER_RE.sub(
+    normalized = normalized.sub(
+        _NUMBER_RE,
         lambda match: _spoken_number(match.group(0), base),
-        normalized,
     )
-    return _restore_spans(normalized, protected)
+    return normalized.restore(protected)[0]
 
 
-__all__ = ["NUMBER_MODES", "NumberModes", "unit_word", "verbalize_spoken_text"]
+__all__ = ["NUMBER_MODES", "NumberModes", "unit_word", "verbalize_spoken_text", "verbalize_spoken_traced"]

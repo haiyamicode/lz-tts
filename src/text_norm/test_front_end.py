@@ -3,8 +3,10 @@
 import pytest
 
 from src.piper.semantic_classifier import DEFAULT_CHECKPOINT, caps_spans, slash_spans
-from src.text_norm.spoken import verbalize_in_context, verbalize_spoken_text
+from src.text_norm.spoken import verbalize_in_context
+from src.text_norm.spoken.engine import verbalize_spoken_traced
 from src.text_norm.spoken.front_end import _rewrite
+from src.text_norm.spoken.traced import Traced
 
 
 def _spans(finder, text, *labels):
@@ -29,12 +31,12 @@ def _spans(finder, text, *labels):
     ],
 )
 def test_rewrite_applies_the_readings(language, text, caps, slashes, spoken):
-    assert _rewrite(text, text, language, _spans(caps_spans, text, *caps), _spans(slash_spans, text, *slashes)) == spoken
+    assert _rewrite(Traced(text), text, language, _spans(caps_spans, text, *caps), _spans(slash_spans, text, *slashes)) == spoken
 
 
 def test_rewrite_only_touches_what_the_number_reader_kept():
     text = "It goes 60 km/h, $5/month."
-    reader = verbalize_spoken_text(text, "en", lambda _text, spans: ["cardinal"] * len(spans))
+    reader = verbalize_spoken_traced(text, "en", lambda _text, spans, _sources: ["cardinal"] * len(spans))
     slashes = _spans(slash_spans, text, "per", "per")
     out = _rewrite(reader, text, "en", [], slashes)
     assert "kilometers per hour" in out and out.count(" per ") == 2 and "/" not in out
@@ -43,7 +45,7 @@ def test_rewrite_only_touches_what_the_number_reader_kept():
 def test_rewrite_finds_a_slash_between_two_rewrites():
     # The slash of kg/cm2 sits between two rewritten units; m2's "m" must not land on "mét".
     text = "Áp lực 3 kg/cm2, giá 40 triệu/m2."
-    reader = verbalize_spoken_text(text, "vi", lambda _text, spans: ["cardinal"] * len(spans))
+    reader = verbalize_spoken_traced(text, "vi", lambda _text, spans, _sources: ["cardinal"] * len(spans))
     out = _rewrite(reader, text, "vi", [], _spans(slash_spans, text, "per", "per"))
     assert out == "Áp lực ba ki lô gam một xen ti mét vuông, giá bốn mươi triệu một mét vuông."
 

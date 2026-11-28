@@ -674,3 +674,48 @@ fr	Il travaille pour la ⟦SNCF⟧ depuis dix ans.
 de	Die ⟦EU⟧ plant neue Regeln für Chips.
 pt	⟦Exportações para os EUA caem em março⟧
 pt	⟦México e EUA fecham acordo sobre fronteira⟧
+
+# Letters glued to digits: codes (flights, models, plates, formats) are read as letters; a word glued
+# to a number (a coupon, a hashtag) is read as the word.
+en	My flight is ⟦BA287⟧ to San Francisco, boarding at gate ⟦B12⟧.
+en	We changed to ⟦LH400⟧ after the delay.
+en	The lab bought eight ⟦A100⟧ cards and two ⟦H200⟧ nodes.
+en	Convert the file to ⟦MP3⟧ before you upload it.
+en	Air quality is bad today, ⟦PM2⟧.5 is over 150.
+en	Each molecule of ⟦CO2⟧ has one carbon atom.
+en	The board takes ⟦DDR5⟧ memory and has two ⟦USB4⟧ ports.
+en	Use the code ⟦save20⟧ for twenty percent off.
+en	Enter ⟦welcome10⟧ at checkout to get your discount.
+en	Sign up with the promo code ⟦spring2025⟧ before Friday.
+en	The ⟦F35⟧ flew over the stadium.
+en	Turn on ⟦WPA3⟧ on the router.
+vi	Chuyến bay ⟦VN213⟧ đi Hà Nội bị hoãn một tiếng.
+vi	Tôi đặt vé ⟦VJ122⟧ lúc sáu giờ sáng.
+vi	Hãng đổi sang chuyến ⟦QH1521⟧ cho khách.
+vi	Xe đi theo ⟦QL1A⟧ về phía nam.
+vi	Nồng độ ⟦PM2⟧.5 ở Hà Nội vượt ngưỡng an toàn.
+vi	Nhập mã ⟦sale50⟧ để được giảm giá.
+vi	Dùng mã ⟦freeship30⟧ khi thanh toán.
+vi	Máy có cổng ⟦USB3⟧ và ⟦HDMI2⟧.1.
+vi	Tải bài hát về dạng ⟦MP3⟧ rồi gửi cho em.
+vi	Lượng khí ⟦CO2⟧ tăng mạnh trong mùa khô.
+de	Der Flug ⟦LH2034⟧ nach München hat Verspätung.
+de	Mit dem Code ⟦sommer25⟧ sparen Sie fünfundzwanzig Prozent.
+de	Der Laptop hat zwei ⟦USB3⟧ Anschlüsse.
+de	Die ⟦CO2⟧ Steuer steigt nächstes Jahr.
+es	El vuelo ⟦IB3166⟧ sale a las ocho.
+es	Usa el código ⟦verano20⟧ en tu compra.
+es	Las emisiones de ⟦CO2⟧ bajaron este año.
+fr	Le vol ⟦AF1234⟧ est annulé.
+fr	Utilisez le code ⟦promo15⟧ pour la livraison.
+fr	Le fichier est en ⟦MP4⟧.
+it	Il volo ⟦AZ610⟧ parte da Fiumicino.
+it	Inserisci il codice ⟦sconto10⟧ alla cassa.
+pt	O voo ⟦TP1351⟧ chegou atrasado.
+pt	Use o cupom ⟦frete10⟧ no carrinho.
+id	Penerbangan ⟦GA406⟧ ke Bali ditunda.
+id	Pakai kode ⟦hemat20⟧ saat bayar.
+nl	Vlucht ⟦KL1001⟧ vertrekt van gate ⟦D7⟧.
+pl	Lot ⟦LO281⟧ wylądował w Warszawie.
+ru	Рейс ⟦SU1402⟧ задерживается.
+tr	⟦TK1983⟧ sefer sayılı uçak kalktı.

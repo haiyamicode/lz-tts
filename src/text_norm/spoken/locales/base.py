@@ -11,6 +11,13 @@ NumberWords = Callable[[int], str]
 ClockWords = Callable[[int, int | None, str | None], str]
 # (value, text before the number, text after it) -> words.
 ContextNumberWords = Callable[[int, str, str], str]
+# Context readings look at the words next to a number: the window keeps them linear on long texts.
+CONTEXT_CHARS = 64
+
+
+def context(text: str, start: int, end: int) -> tuple[str, str]:
+    """The text just before ``start`` and just after ``end`` (``ContextNumberWords``' before, after)."""
+    return text[max(0, start - CONTEXT_CHARS) : start], text[end : end + CONTEXT_CHARS]
 
 
 def make_number_words(language: str) -> NumberWords:

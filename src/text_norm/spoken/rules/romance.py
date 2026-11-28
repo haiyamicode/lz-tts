@@ -6,6 +6,8 @@ import re
 from collections.abc import Callable
 
 from ..locales import LOCALES
+from ..locales.base import context
+from ..traced import Traced
 from .base import RuleContext
 
 _ORDINAL_RE = re.compile(r"(?<!\w)(?P<number>\d+)\.?(?P<indicator>[ºª])(?!\w)")
@@ -22,12 +24,10 @@ def ordinal_indicator_rule(language: str) -> Callable[[str, RuleContext], str]:
         value = int(match.group("number"))
         if match.group("indicator") == "ª":
             # The feminine keeps its ending: 1ª planta, primera.
-            return _feminine(sign_ordinal_words(value, match.string[: match.start()], ""))
-        return sign_ordinal_words(
-            value, match.string[: match.start()], match.string[match.end() :]
-        )
+            return _feminine(sign_ordinal_words(value, context(match.string, match.start(), match.end())[0], ""))
+        return sign_ordinal_words(value, *context(match.string, match.start(), match.end()))
 
-    def apply(text: str, context: RuleContext) -> str:
-        return _ORDINAL_RE.sub(ordinal_words, text)
+    def apply(text: Traced, context: RuleContext) -> Traced:
+        return text.sub(_ORDINAL_RE, ordinal_words)
 
     return apply

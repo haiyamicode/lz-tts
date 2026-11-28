@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from ..traced import Traced
 from .base import RuleContext
 
 _NUMERIC_TOKEN = r"[-−]?\d+(?:(?:[.,])\d+)*"
@@ -16,8 +17,8 @@ _PERCENT_RE = re.compile(
 )
 
 
-def apply(text: str, context: RuleContext) -> str:
-    return _PERCENT_RE.sub(
+def apply(text: Traced, context: RuleContext) -> Traced:
+    return text.sub(
+        _PERCENT_RE,
         lambda match: f"百分之{context.spoken_number(match.group('number'))}",
-        text,
     )

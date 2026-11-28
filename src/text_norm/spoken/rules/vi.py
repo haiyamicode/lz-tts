@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from datetime import date
 
+from ..traced import Traced
 from .base import RuleContext
 
 _NUMERIC_TOKEN = r"\d+(?:(?:[.,])\d+)*"
@@ -59,18 +60,18 @@ def _date_words(match: re.Match[str], context: RuleContext) -> str:
     )
 
 
-def apply(text: str, context: RuleContext) -> str:
-    text = _LEGAL_DOCUMENT_RE.sub(
+def apply(text: Traced, context: RuleContext) -> Traced:
+    text = text.sub(
+        _LEGAL_DOCUMENT_RE,
         lambda match: _legal_document_words(match, context),
-        text,
     )
-    text = _DATE_RE.sub(lambda match: _date_words(match, context), text)
-    text = _CLOCK_RE.sub(
+    text = text.sub(_DATE_RE, lambda match: _date_words(match, context))
+    text = text.sub(
+        _CLOCK_RE,
         lambda match: context.clock_words(
             int(match.group("hour")),
             int(match.group("minute")),
             None,
         ),
-        text,
     )
     return text
