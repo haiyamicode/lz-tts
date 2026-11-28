@@ -1,0 +1,651 @@
+# Hand-written training samples for the all-caps casing classifier (piper.caps_case).
+# One sample per line: <language>\t<text>. Text inside ⟦...⟧ is written in capitals in the input
+# (upper-cased word by word, Turkish i/ı -> İ/I) and spelled here as it is written in normal text;
+# every word of 2+ letters in it is one sample, labelled by that spelling:
+#   CAPS  acronyms, initialisms, Roman numerals (USA, UBND, ООН, XIV)
+#   Title proper names, the first word of a sentence, German nouns (Leo Tolstoy, Hà Nội, Krieg)
+#   lower everything else, including acronyms the language writes in lower case (nl btw) and units (km)
+# Headlines and signs are sentence case; titles of works follow the language's usual style.
+# Every all-caps word of 2+ letters in the input is inside a marker (lone acronyms and shouted
+# words in normal text too), so the classifier sees every case it will be asked about.
+# Cases per language: whole-line caps titles, headlines and signs with and without acronyms;
+# names; Roman numerals; units; words that are both an acronym and a word (WHO/who, US/us,
+# IT/it, AM/am, vi AI/ai); one caps word in normal text, acronym or emphasis.
+
+en	⟦War and Peace⟧
+en	⟦The Old Man and the Sea⟧
+en	⟦Pride and Prejudice⟧ is still my favourite book.
+en	⟦Chapter IV: The long road home⟧
+en	⟦World War II ended in 1945⟧
+en	⟦King Louis XIV built Versailles⟧
+en	⟦Henry VIII had six wives⟧
+en	⟦Episode III: Revenge of the Sith⟧
+en	⟦Scientists discover a new species in the Amazon⟧
+en	⟦Stock markets fall as the Fed raises rates⟧
+en	⟦USA Today⟧ ran the story on its front page.
+en	⟦USA Today⟧
+en	⟦UN warns of famine in Sudan⟧
+en	⟦The UN Security Council meets tonight⟧
+en	⟦WHO declares the outbreak over⟧
+en	⟦The WHO says the virus is spreading⟧
+en	⟦Who let the dogs out?⟧
+en	⟦Who is the new CEO of Apple?⟧
+en	⟦Tell us about the US economy⟧
+en	⟦US and EU agree on a new trade deal⟧
+en	⟦UK inflation hits a 40-year high⟧
+en	⟦Join us this Friday at 7 PM⟧
+en	⟦Doors open at 9 AM⟧
+en	⟦I am not afraid⟧
+en	⟦It is what it is⟧
+en	⟦IT support is closed on Sundays⟧
+en	⟦The IT department will reset your password⟧
+en	⟦AI will change how we work⟧
+en	⟦How the BBC covered the election⟧
+en	⟦NATO leaders meet in Brussels⟧
+en	⟦NASA delays the moon launch again⟧
+en	⟦GDP grew by 2 percent last quarter⟧
+en	⟦COVID cases rise again in New York⟧
+en	⟦LA Lakers beat the Celtics⟧
+en	⟦NYC Marathon closes roads on Sunday⟧
+en	⟦Best TV deals of the year⟧
+en	⟦Download the PDF and save it to a USB drive⟧
+en	⟦Turn on GPS to find your location⟧
+en	⟦The DNA test came back positive⟧
+en	⟦Michael Jordan returns to Chicago⟧
+en	⟦Taylor Swift announces a new album⟧
+en	⟦Dr. Martin Luther King Jr. Day⟧
+en	⟦Mr. and Mrs. Smith⟧
+en	⟦St. Louis wins the World Series⟧
+en	⟦Warning: high voltage⟧
+en	⟦Do not enter⟧
+en	⟦Emergency exit only⟧
+en	⟦Keep out of reach of children⟧
+en	⟦Free shipping on orders over $50⟧
+en	⟦Max speed 30 km/h⟧
+en	⟦Net weight 2 kg⟧
+en	⟦Only 5 min from the beach⟧
+en	⟦Happy birthday, Sarah!⟧
+en	⟦Merry Christmas and a happy New Year⟧
+en	⟦Made in China⟧
+en	⟦Ask me anything⟧
+en	⟦Live from London⟧
+en	⟦Read the FAQ before you call⟧
+en	The headline read ⟦Fed cuts rates, Dow jumps 500 points⟧ in huge letters.
+en	The sign said ⟦no parking⟧ in big red letters.
+en	He shouted, ⟦get out of my house⟧!
+en	Read the ⟦terms and conditions⟧ before you sign.
+en	I said ⟦no⟧, and I meant it.
+en	This is ⟦really⟧ important.
+en	Do ⟦not⟧ touch the stove.
+en	She was ⟦so⟧ happy to see you.
+en	We need it ⟦now⟧, not tomorrow.
+en	That was ⟦amazing⟧!
+en	They lied to ⟦us⟧!
+en	⟦Breaking⟧: the Fed cuts rates again.
+en	⟦Note⟧: bring your ⟦ID⟧ to the exam.
+en	⟦OK⟧, let's start the meeting.
+en	Please reply ⟦ASAP⟧ so we can book the hotel.
+en	The ⟦FBI⟧ opened an investigation.
+en	He works for the ⟦BBC⟧ in London.
+en	Send me the ⟦PDF⟧ when it's ready.
+en	The ⟦CEO⟧ resigned on Monday.
+en	Prices in the ⟦US⟧ went up again.
+en	The meeting is at 10 ⟦AM⟧ on Tuesday.
+en	She is studying for the ⟦SAT⟧ this summer.
+en	⟦HTML⟧ and ⟦CSS⟧ are easy to learn.
+en	Signed, John ⟦Smith⟧.
+en	The ⟦WHO⟧ published new guidelines today.
+en	Nobody knows ⟦who⟧ did it.
+en	⟦The CIA and the NSA deny the report⟧
+en	⟦FIFA bans Russia from the World Cup⟧
+en	⟦EU fines Google 2 billion euros⟧
+en	⟦The NHS needs more nurses⟧
+en	⟦MIT researchers build a faster chip⟧
+en	⟦IBM cuts jobs in Europe⟧
+en	⟦UNESCO adds new heritage sites⟧
+en	⟦It was the IRS all along⟧
+en	⟦Made in the USA⟧
+en	⟦Us against the world⟧
+en	⟦Ask the DJ to play our song⟧
+en	⟦We are the champions⟧
+
+vi	⟦Chiến tranh và hòa bình⟧
+vi	⟦Truyện Kiều của Nguyễn Du⟧
+vi	⟦Bộ Y tế khuyến cáo người dân tiêm vắc xin⟧
+vi	⟦TP.HCM mưa lớn, nhiều tuyến đường ngập nặng⟧
+vi	⟦Hà Nội cấm xe máy từ năm 2030⟧
+vi	⟦UBND tỉnh Quảng Ninh họp khẩn⟧
+vi	⟦Công an TP Đà Nẵng truy tìm nghi phạm⟧
+vi	⟦WHO cảnh báo về dịch cúm mới⟧
+vi	⟦Tổ chức Y tế Thế giới WHO họp tại Geneva⟧
+vi	⟦Ai là người chiến thắng?⟧
+vi	⟦Ai cũng có thể học lập trình⟧
+vi	⟦Không ai biết anh ấy đi đâu⟧
+vi	⟦Ứng dụng AI trong giáo dục⟧
+vi	⟦Công nghệ AI thay đổi ngành ngân hàng⟧
+vi	⟦VTV phát sóng trực tiếp lễ khai mạc⟧
+vi	⟦Đội tuyển Việt Nam thắng Thái Lan 3-0⟧
+vi	⟦Tôi có ba người con⟧
+vi	⟦Ba mẹ tôi sống ở quê⟧
+vi	⟦Nam đi học về muộn⟧
+vi	⟦Miền Nam có mưa to⟧
+vi	⟦Học sinh nam và nữ xếp hàng riêng⟧
+vi	⟦Xổ số miền Bắc hôm nay⟧
+vi	⟦Kỳ thi THPT quốc gia diễn ra vào tháng 6⟧
+vi	⟦CSGT xử phạt hàng nghìn xe vi phạm⟧
+vi	⟦Người lao động cần đóng BHXH đúng hạn⟧
+vi	⟦GDP Việt Nam tăng 7%⟧
+vi	⟦EU áp thuế mới với thép nhập khẩu⟧
+vi	⟦Hội nghị APEC tại Đà Nẵng⟧
+vi	⟦HLV Park Hang-seo chia tay đội tuyển⟧
+vi	⟦Sở GD&ĐT Hà Nội công bố điểm chuẩn⟧
+vi	⟦Trường ĐH Bách khoa Hà Nội tuyển sinh⟧
+vi	⟦Mỹ và Trung Quốc đàm phán thương mại⟧
+vi	⟦Tổng thống Mỹ thăm Hà Nội⟧
+vi	⟦Liên Hợp Quốc kêu gọi ngừng bắn⟧
+vi	⟦Quốc hội thông qua luật đất đai sửa đổi⟧
+vi	⟦Ngân hàng Nhà nước giữ nguyên lãi suất⟧
+vi	⟦Chủ tịch Hồ Chí Minh⟧
+vi	⟦Bệnh viện Bạch Mai quá tải⟧
+vi	⟦Thế kỷ XXI và những thách thức mới⟧
+vi	⟦Đại hội XIII của Đảng⟧
+vi	⟦Cách mạng tháng Tám⟧
+vi	⟦Đề thi môn Toán năm nay⟧
+vi	⟦Thông báo tuyển sinh năm học mới⟧
+vi	⟦Cấm hút thuốc⟧
+vi	⟦Lối thoát hiểm⟧
+vi	⟦Giảm giá 50% toàn bộ cửa hàng⟧
+vi	⟦Cách trung tâm 5 km⟧
+vi	⟦Giá xăng tăng mạnh từ 15 giờ chiều nay⟧
+vi	⟦Chúc mừng năm mới⟧
+vi	⟦Thời tiết hôm nay⟧
+vi	⟦Mẹ ơi, con yêu mẹ⟧
+vi	Tôi ⟦không⟧ đồng ý!
+vi	Cô ấy ⟦rất⟧ giận.
+vi	Đây là tin ⟦nóng⟧ nhất hôm nay.
+vi	Tấm biển ghi rõ: ⟦cấm đỗ xe⟧.
+vi	Anh ấy làm việc ở ⟦FPT⟧ được ba năm.
+vi	Hãy gửi file ⟦PDF⟧ cho tôi.
+vi	Chương trình được phát trên ⟦VTV⟧ tối nay.
+vi	Theo ⟦WHO⟧, số ca mắc đang giảm.
+vi	Không biết ⟦ai⟧ đã làm chuyện này.
+vi	⟦Bộ GTVT đề xuất thu phí cao tốc⟧
+vi	⟦EVN tăng giá điện từ tháng sau⟧
+vi	⟦FPT và Viettel hợp tác phát triển AI⟧
+vi	⟦Giá vàng SJC lập đỉnh mới⟧
+vi	⟦Doanh nghiệp FDI đổ vốn vào Bắc Ninh⟧
+vi	⟦Xét nghiệm ADN xác định danh tính nạn nhân⟧
+vi	⟦Thi IELTS cần chuẩn bị gì?⟧
+vi	⟦ASEAN họp thượng đỉnh tại Jakarta⟧
+vi	⟦Vắc xin COVID cho trẻ em⟧
+vi	⟦Ai sẽ thay thế AI trong tương lai?⟧
+vi	⟦Người dân hỏi: ai chịu trách nhiệm?⟧
+vi	⟦NATO tăng quân ở Ba Lan⟧
+vi	⟦Ba Lan và Việt Nam ký thỏa thuận⟧
+vi	⟦Mua ba tặng một⟧
+vi	⟦Thủ tướng Anh từ chức⟧
+vi	⟦Anh trai tôi làm bác sĩ⟧
+vi	⟦Tôi gặp anh ở trường⟧
+vi	⟦Quận 1, TP.HCM cấm đường⟧
+vi	Bạn đã thi ⟦IELTS⟧ chưa?
+vi	Mai nhớ mang ⟦CMND⟧ nhé.
+vi	Tôi ⟦cực kỳ⟧ thất vọng.
+
+fr	⟦Guerre et paix⟧
+fr	⟦Les Misérables de Victor Hugo⟧
+fr	⟦La SNCF annonce une grève pour lundi⟧
+fr	⟦L'ONU appelle à un cessez-le-feu⟧
+fr	⟦Le PDG de Renault démissionne⟧
+fr	⟦La TVA augmente au 1er janvier⟧
+fr	⟦L'UE et les États-Unis signent un accord⟧
+fr	⟦Le PSG s'impose face à l'OM⟧
+fr	⟦Louis XIV, le Roi-Soleil⟧
+fr	⟦La Seconde Guerre mondiale⟧
+fr	⟦Emmanuel Macron reçoit le président américain⟧
+fr	⟦Météo : alerte orange en Bretagne⟧
+fr	⟦Le président de la République⟧
+fr	⟦Défense de fumer⟧
+fr	⟦Sortie de secours⟧
+fr	⟦Fermé le dimanche⟧
+fr	⟦Arrêt de bus⟧
+fr	⟦Bonne année à tous⟧
+fr	⟦Il était une fois⟧
+fr	⟦CV et lettre de motivation⟧
+fr	⟦Limité à 50 km/h⟧
+fr	Il a dit ⟦non⟧, point final.
+fr	C'est ⟦vraiment⟧ important.
+fr	Elle travaille à la ⟦BNP⟧ depuis dix ans.
+fr	Le ⟦SMIC⟧ va augmenter en janvier.
+fr	On regarde ⟦TF1⟧ ce soir.
+fr	Le livre de Victor ⟦Hugo⟧ est sorti en 1862.
+fr	Selon l'⟦OMS⟧, l'épidémie recule.
+
+de	⟦Die Verwandlung⟧
+de	⟦Krieg und Frieden⟧
+de	⟦Der Spiegel berichtet über die Wahl⟧
+de	⟦Das ZDF zeigt das Spiel live⟧
+de	⟦Die USA verhängen neue Zölle⟧
+de	⟦Die EU plant ein Verbot von Verbrennern⟧
+de	⟦BMW baut ein neues Werk in Ungarn⟧
+de	⟦Die CDU gewinnt in Hessen⟧
+de	⟦Die SPD verliert Stimmen⟧
+de	⟦Die DDR und die BRD⟧
+de	⟦Mit dem ICE nach Berlin⟧
+de	⟦Der DAX steigt um zwei Prozent⟧
+de	⟦Friedrich II. von Preußen⟧
+de	⟦Der Zweite Weltkrieg⟧
+de	⟦Bundeskanzler Scholz besucht China⟧
+de	⟦Die Mehrwertsteuer steigt⟧
+de	⟦Was ist los in München?⟧
+de	⟦Rauchen verboten⟧
+de	⟦Notausgang⟧
+de	⟦Achtung, Hochspannung!⟧
+de	⟦Straße gesperrt⟧
+de	⟦Bitte nicht stören⟧
+de	⟦Frohe Weihnachten⟧
+de	⟦Höchstens 50 km/h⟧
+de	Das ist ⟦nicht⟧ mein Problem.
+de	Ich habe es dir ⟦sofort⟧ gesagt.
+de	Er arbeitet beim ⟦ADAC⟧.
+de	Wir fahren mit der ⟦DB⟧ nach Hamburg.
+de	Laut ⟦WHO⟧ steigen die Fallzahlen.
+
+es	⟦Cien años de soledad⟧
+es	⟦Don Quijote de la Mancha⟧
+es	⟦La ONU pide un alto el fuego⟧
+es	⟦El PSOE gana las elecciones⟧
+es	⟦La UE aprueba nuevas sanciones⟧
+es	⟦EE. UU. sube los aranceles⟧
+es	⟦El FMI prevé menos crecimiento⟧
+es	⟦La DGT endurece las multas⟧
+es	⟦El IVA sube al 21 %⟧
+es	⟦Felipe VI inaugura la exposición⟧
+es	⟦La España del siglo XIX⟧
+es	⟦Lionel Messi vuelve a Barcelona⟧
+es	⟦México gana en el Mundial⟧
+es	⟦¿Dónde está la biblioteca?⟧
+es	⟦Prohibido fumar⟧
+es	⟦Salida de emergencia⟧
+es	⟦Cerrado por vacaciones⟧
+es	⟦Ofertas de verano⟧
+es	⟦Feliz Navidad⟧
+es	Te dije que ⟦no⟧.
+es	Es ⟦muy⟧ importante.
+es	Trabaja en la ⟦NASA⟧ desde 2010.
+es	Mándame el ⟦PDF⟧ mañana.
+es	Según la ⟦OMS⟧, los casos bajan.
+es	⟦El BCE mantiene los tipos de interés⟧
+es	⟦La OTAN refuerza su flanco este⟧
+es	⟦El PP pide elecciones anticipadas⟧
+es	⟦La OMS alerta sobre el dengue⟧
+es	⟦La NASA lanza un nuevo telescopio⟧
+es	⟦El PIB de España crece un 2 %⟧
+es	⟦La DANA deja lluvias torrenciales en Valencia⟧
+es	⟦EE. UU. y México firman un acuerdo⟧
+es	⟦El AVE llega a Granada⟧
+es	⟦Un ave rara aparece en el parque⟧
+es	⟦Alfonso XIII y la Segunda República⟧
+es	⟦Gabriel García Márquez gana el Nobel⟧
+es	⟦El Real Madrid ficha a Mbappé⟧
+es	⟦Banco Santander abre en Brasil⟧
+es	⟦Récord de turistas en Canarias⟧
+es	⟦No pasar⟧
+es	¡Eso es ⟦mentira⟧!
+es	Lo quiero ⟦ya⟧.
+es	Pagué con ⟦IVA⟧ incluido.
+es	Necesito tu ⟦DNI⟧ para la reserva.
+
+it	⟦Il nome della rosa⟧
+it	⟦Il Corriere della Sera⟧
+it	⟦La RAI trasmette la partita⟧
+it	⟦L'ONU chiede una tregua⟧
+it	⟦L'UE e gli USA firmano l'accordo⟧
+it	⟦Il PIL cresce dello 0,5%⟧
+it	⟦La Fiat chiude lo stabilimento⟧
+it	⟦Il re Vittorio Emanuele II⟧
+it	⟦Papa Francesco a Napoli⟧
+it	⟦Juventus campione d'Italia⟧
+it	⟦Il governo Meloni approva la manovra⟧
+it	⟦Dove si trova la stazione?⟧
+it	⟦Vietato fumare⟧
+it	⟦Uscita di sicurezza⟧
+it	⟦Chiuso per ferie⟧
+it	⟦Saldi fino al 70%⟧
+it	⟦Buon Natale⟧
+it	Ti ho detto ⟦no⟧!
+it	⟦È davvero⟧ bello.
+it	Lavora alla ⟦FAO⟧ a Roma.
+it	⟦L'IVA⟧ è al 22%.
+it	⟦La BCE alza i tassi⟧
+it	⟦La NATO rafforza il fianco est⟧
+it	⟦L'OMS lancia l'allarme⟧
+it	⟦Il PD perde consensi⟧
+it	⟦L'INPS paga le pensioni di dicembre⟧
+it	⟦La UEFA squalifica il club⟧
+it	⟦Il TAR boccia il ricorso⟧
+it	⟦Gli USA e la Cina trattano⟧
+it	⟦Papa Leone XIV a Roma⟧
+it	⟦Il Milan vince il derby⟧
+it	⟦Il Giro d'Italia parte da Torino⟧
+it	⟦L'Italia del Novecento⟧
+it	⟦Le Olimpiadi di Milano Cortina⟧
+it	⟦Allerta meteo in Liguria⟧
+it	⟦Benvenuti a Firenze⟧
+it	⟦Lavori in corso⟧
+it	Mandami il ⟦PDF⟧ stasera.
+it	Serve il codice ⟦IBAN⟧.
+it	Sono ⟦stanchissimo⟧.
+it	Basta, ⟦adesso⟧!
+
+pt	⟦Dom Casmurro de Machado de Assis⟧
+pt	⟦A ONU pede cessar-fogo⟧
+pt	⟦Os EUA anunciam novas tarifas⟧
+pt	⟦O STF decide hoje⟧
+pt	⟦O SUS amplia a vacinação⟧
+pt	⟦A inflação do IPCA sobe⟧
+pt	⟦O imperador Dom Pedro II⟧
+pt	⟦Lula visita Portugal⟧
+pt	⟦Flamengo é campeão brasileiro⟧
+pt	⟦A Globo transmite o jogo⟧
+pt	⟦O Brasil na Copa do Mundo⟧
+pt	⟦Onde fica a praia?⟧
+pt	⟦Proibido fumar⟧
+pt	⟦Saída de emergência⟧
+pt	⟦Fechado aos domingos⟧
+pt	⟦Liquidação de verão⟧
+pt	⟦Feliz Ano Novo⟧
+pt	Eu disse ⟦não⟧!
+pt	Isso é ⟦muito⟧ sério.
+pt	Ele trabalha na ⟦Petrobras⟧ há anos.
+pt	Envie o ⟦CPF⟧, por favor.
+pt	⟦O Banco Central eleva a Selic⟧
+pt	⟦A OMS alerta para a dengue⟧
+pt	⟦O PT e o PL disputam o Senado⟧
+pt	⟦A NASA lança um novo telescópio⟧
+pt	⟦O PIB brasileiro cresce 3%⟧
+pt	⟦A Anvisa aprova nova vacina⟧
+pt	⟦O INSS libera o pagamento⟧
+pt	⟦O ENEM será em novembro⟧
+pt	⟦A CNN Brasil entrevista o ministro⟧
+pt	⟦A OTAN reforça a defesa⟧
+pt	⟦Os EUA e a China negociam⟧
+pt	⟦D. João VI chega ao Rio⟧
+pt	⟦A Polícia Federal prende o ex-ministro⟧
+pt	⟦O Corinthians vence o clássico⟧
+pt	⟦Portugal vence a Espanha⟧
+pt	⟦Bom dia, Brasil⟧
+pt	⟦Promoção: leve 3, pague 2⟧
+pt	Preciso do seu ⟦RG⟧ e do ⟦CPF⟧.
+pt	⟦A FIFA⟧ confirmou a data.
+pt	Você está ⟦louco⟧?
+pt	Isso é ⟦urgente⟧!
+
+ru	⟦Война и мир⟧
+ru	⟦Мастер и Маргарита⟧
+ru	⟦ООН призывает к перемирию⟧
+ru	⟦США вводят новые санкции⟧
+ru	⟦МВД предупреждает о мошенниках⟧
+ru	⟦ФСБ задержала шпиона⟧
+ru	⟦РФ и КНР подписали договор⟧
+ru	⟦ВВП вырос на 3 %⟧
+ru	⟦Тарифы ЖКХ вырастут с июля⟧
+ru	⟦Банк России снизил ставку⟧
+ru	⟦Газпром повышает цены⟧
+ru	⟦Николай II и его семья⟧
+ru	⟦Россия в XX веке⟧
+ru	⟦Москва и Санкт-Петербург⟧
+ru	⟦Где находится вокзал?⟧
+ru	⟦Курение запрещено⟧
+ru	⟦Запасной выход⟧
+ru	⟦Скидки до 50 %⟧
+ru	⟦С Новым годом⟧
+ru	Я сказал ⟦нет⟧!
+ru	Это ⟦очень⟧ важно.
+ru	Он работает в ⟦МЧС⟧.
+ru	Пришлите ⟦PDF⟧ до вечера.
+
+pl	⟦Pan Tadeusz⟧
+pl	⟦ONZ apeluje o rozejm⟧
+pl	⟦USA i UE zawierają umowę⟧
+pl	⟦PKP odwołuje pociągi⟧
+pl	⟦NBP podnosi stopy procentowe⟧
+pl	⟦VAT wzrośnie od stycznia⟧
+pl	⟦Jan Paweł II w Krakowie⟧
+pl	⟦Lewandowski strzela dwa gole⟧
+pl	⟦Polska wygrywa z Niemcami⟧
+pl	⟦Gdzie jest dworzec?⟧
+pl	⟦Palenie wzbronione⟧
+pl	⟦Wyjście ewakuacyjne⟧
+pl	⟦Zamknięte w niedziele⟧
+pl	⟦Wesołych Świąt⟧
+pl	Powiedziałem ⟦nie⟧!
+pl	To jest ⟦bardzo⟧ ważne.
+pl	Pracuje w ⟦ZUS⟧ od lat.
+
+nl	⟦Het Achterhuis van Anne Frank⟧
+nl	⟦De NOS meldt een storing⟧
+nl	⟦De VS en de EU sluiten een akkoord⟧
+nl	⟦Ajax wint van PSV⟧
+nl	⟦De btw gaat omhoog⟧
+nl	⟦Koning Willem III⟧
+nl	⟦Koning Willem-Alexander bezoekt Utrecht⟧
+nl	⟦Waar is het station?⟧
+nl	⟦Verboden te roken⟧
+nl	⟦Nooduitgang⟧
+nl	⟦Gesloten op maandag⟧
+nl	⟦Uitverkoop tot 50%⟧
+nl	⟦Prettige feestdagen⟧
+nl	Ik zei ⟦nee⟧!
+nl	Dit is ⟦echt⟧ belangrijk.
+nl	Hij werkt bij de ⟦KLM⟧.
+
+tr	⟦İstanbul'da şiddetli yağmur⟧
+tr	⟦ABD yeni yaptırımlar açıkladı⟧
+tr	⟦BM ateşkes çağrısı yaptı⟧
+tr	⟦AB ile Türkiye arasında yeni anlaşma⟧
+tr	⟦TBMM yeni yasayı kabul etti⟧
+tr	⟦KDV oranı artıyor⟧
+tr	⟦Kanuni Sultan Süleyman⟧
+tr	⟦Galatasaray şampiyon oldu⟧
+tr	⟦Ankara'da hava bugün güneşli⟧
+tr	⟦Tren istasyonu nerede?⟧
+tr	⟦Sigara içilmez⟧
+tr	⟦Acil çıkış⟧
+tr	⟦İndirim yüzde 50⟧
+tr	⟦Mutlu yıllar⟧
+tr	Sana ⟦hayır⟧ dedim!
+tr	Bu ⟦çok⟧ önemli.
+tr	⟦THY⟧ ile İstanbul'a uçtuk.
+
+id	⟦PBB serukan gencatan senjata⟧
+id	⟦DPR sahkan undang-undang baru⟧
+id	⟦KPK tangkap pejabat daerah⟧
+id	⟦Harga BBM naik mulai besok⟧
+id	⟦RI dan AS sepakat kerja sama⟧
+id	⟦Presiden Jokowi kunjungi Bali⟧
+id	⟦Timnas Indonesia menang 2-0⟧
+id	⟦Selamat Hari Raya Idul Fitri⟧
+id	⟦Di mana stasiun kereta?⟧
+id	⟦Dilarang merokok⟧
+id	⟦Pintu darurat⟧
+id	⟦Tutup hari Minggu⟧
+id	⟦Diskon hingga 70%⟧
+id	Saya bilang ⟦tidak⟧!
+id	Ini ⟦sangat⟧ penting.
+id	Dia bekerja di ⟦BRI⟧ sejak 2015.
+
+# Top-up 2 (2026-11-28): short acronyms first or right after an article/noun in headlines,
+# 2-letter collisions, lone acronyms vs shouted words in normal text, single letters next to
+# capitals (es y/o/a/e, pt e/o/a, it e/a/è, fr y/a/à, ru в/и, en I/A), names in caps titles.
+en	⟦EU leaders back a new climate target⟧
+en	⟦UK inflation falls for a third month⟧
+en	⟦UN envoy arrives in Kyiv for talks⟧
+en	⟦NHS waiting lists reach a new high⟧
+en	⟦AI tools spread through American schools⟧
+en	⟦IT outage grounds flights across Europe⟧
+en	⟦US and China resume trade talks⟧
+en	⟦NASA delays the Artemis launch again⟧
+en	⟦Apple shares jump after WWDC⟧
+en	⟦Wildfires spread across California⟧
+en	⟦Floods force evacuations in Ohio⟧
+en	⟦Crime and Punishment by Fyodor Dostoevsky⟧
+en	⟦The Great Gatsby by F. Scott Fitzgerald⟧
+en	⟦Mark Twain was born in Missouri⟧
+en	⟦Tell us what you think⟧
+en	⟦Let us know by Monday⟧
+en	⟦It is time to go home⟧
+en	⟦Who wants to be a millionaire?⟧
+en	⟦I am here to help⟧
+en	⟦A day in the life of a nurse⟧
+en	⟦I love NY⟧
+en	Did you get my ⟦SMS⟧?
+en	Our ⟦CEO⟧ will join the call at noon.
+en	The ⟦FBI⟧ opened an investigation last week.
+en	Show your ⟦ID⟧ at the gate.
+en	I said ⟦no⟧, and I mean it.
+en	Do ⟦not⟧ touch the stove.
+en	This is ⟦very⟧ important to me.
+en	⟦Warning⟧: the floor is wet.
+vi	⟦Ứng dụng AI trong y tế⟧
+vi	⟦Công nghệ AI đang thay đổi giáo dục⟧
+vi	⟦Doanh nghiệp FDI tăng vốn mạnh⟧
+vi	⟦Thuế VAT giảm còn 8%⟧
+vi	⟦Ngân hàng SHB báo lãi kỷ lục⟧
+vi	⟦Sinh viên ĐH Quốc gia nhập học⟧
+vi	⟦Giá xăng RON 95 giảm nhẹ⟧
+vi	⟦Ai cũng có thể học lập trình⟧
+vi	⟦Ai là người chiến thắng?⟧
+vi	⟦Xử lý nghiêm các trường hợp vi phạm⟧
+vi	⟦Tiêm vắc xin cúm mùa cho người già⟧
+vi	⟦Ba người bị thương trong vụ tai nạn⟧
+vi	⟦Trường Đại học Y Hà Nội tuyển sinh⟧
+vi	⟦Ngành y đang thiếu bác sĩ⟧
+vi	⟦Bác sĩ khuyên nên ngủ đủ giấc⟧
+vi	⟦Thủ tướng Phạm Minh Chính thăm Nhật Bản⟧
+vi	Bạn đã làm ⟦CCCD⟧ chưa?
+vi	Con tôi học ở trường ⟦THPT⟧ gần nhà.
+vi	Gửi file ⟦PDF⟧ cho tôi nhé.
+vi	Cô ấy ⟦không⟧ đồng ý.
+vi	Đừng ⟦bao giờ⟧ làm vậy nữa.
+es	⟦El BCE mantiene los tipos⟧
+es	⟦La OTAN refuerza su flanco este⟧
+es	⟦El INE publica el paro de marzo⟧
+es	⟦El PSOE gana en Andalucía⟧
+es	⟦El PP y Vox pactan en Murcia⟧
+es	⟦Ciencia y tecnología⟧
+es	⟦Madrid y Barcelona, en alerta por lluvias⟧
+es	⟦Fernando e Isabel⟧
+es	⟦Viaje a Roma⟧
+es	⟦Uno o dos goles⟧
+es	⟦Un año de la DANA⟧
+es	⟦IA para todos⟧
+es	¿Tienes el ⟦DNI⟧ a mano?
+es	Esto es ⟦muy⟧ importante.
+es	⟦No⟧ lo toques.
+pt	⟦O IBGE divulga o censo⟧
+pt	⟦O INSS paga o décimo terceiro⟧
+pt	⟦A PF prende suspeito em São Paulo⟧
+pt	⟦O SUS amplia a vacinação⟧
+pt	⟦O PT e o PL disputam a prefeitura⟧
+pt	⟦Portugal e Espanha⟧
+pt	⟦Pai e filho⟧
+pt	⟦A vida é bela⟧
+pt	⟦Viagem a Lisboa⟧
+pt	⟦IA na escola⟧
+pt	Você já tem ⟦CPF⟧?
+pt	Isso é ⟦muito⟧ importante.
+it	⟦Il CNR lancia un nuovo satellite⟧
+it	⟦L'ISTAT rivede le stime⟧
+it	⟦La BCE alza i tassi⟧
+it	⟦Il PD perde consensi al nord⟧
+it	⟦L'ANAS chiude la strada statale⟧
+it	⟦Il governo e l'ENI firmano un accordo⟧
+it	⟦Il PD e la Lega⟧
+it	⟦Roma e Milano⟧
+it	⟦Viaggio a Napoli⟧
+it	⟦È l'ora della verità⟧
+it	⟦IA e lavoro⟧
+it	Hai il codice ⟦IBAN⟧?
+it	Questo è ⟦molto⟧ importante.
+fr	⟦La RATP annonce des travaux⟧
+fr	⟦Le PSG gagne à Lyon⟧
+fr	⟦L'OTAN se réunit à Bruxelles⟧
+fr	⟦Il y a du soleil à Nice⟧
+fr	⟦Victor Hugo à Guernesey⟧
+de	⟦Die EZB senkt den Leitzins⟧
+de	⟦Der ADAC warnt vor Staus⟧
+de	⟦Die SPD verliert in Bayern⟧
+de	⟦Mit dem Zug nach Hamburg⟧
+ru	⟦В МГУ начался новый учебный год⟧
+ru	⟦ФСБ задержала шпиона⟧
+ru	⟦Москва и Киев⟧
+ru	⟦РЖД повышает цены на билеты⟧
+nl	⟦De NS rijdt minder treinen⟧
+pl	⟦NBP obniża stopy procentowe⟧
+pl	⟦Polska i Niemcy⟧
+tr	⟦TBMM yeni yasayı kabul etti⟧
+id	⟦BI menahan suku bunga⟧
+id	⟦Jokowi dan Prabowo bertemu⟧
+
+# Top-up 3 (2026-11-28): acronyms opening a headline, vi AI (the technology) after a verb or noun
+# vs ai (who), lone acronyms in normal it/pt/es/vi text, "X by Y" titles, places and names
+# lower-case would lose, a verb right after "EE. UU.", other exam acronyms.
+en	⟦EU fines a tech giant⟧
+en	⟦FBI arrests a hacker in Ohio⟧
+en	⟦IMF cuts its growth forecast⟧
+en	⟦UCLA students protest tuition hikes⟧
+en	⟦AI startup raises 50 million dollars⟧
+en	⟦NFL star signs with Dallas⟧
+en	⟦Hamlet by William Shakespeare⟧
+en	⟦Photos by Jane Miller⟧
+en	⟦Measles cases rise in London⟧
+en	⟦How to pass the SAT and the TOEFL⟧
+en	⟦Open daily from 8 AM to 6 PM⟧
+vi	⟦Học AI có khó không?⟧
+vi	⟦Dùng AI để viết bài⟧
+vi	⟦Kỹ sư AI lương cao⟧
+vi	⟦Chatbot AI trả lời sai⟧
+vi	⟦Không ai biết chuyện này⟧
+vi	⟦Hỏi ai cũng được⟧
+vi	⟦Gặp ai cũng chào⟧
+vi	⟦EU và ASEAN ký hiệp định⟧
+vi	⟦FPT mở rộng sang Nhật Bản⟧
+vi	⟦Thi HSK hay JLPT dễ hơn?⟧
+vi	⟦Rửa tay bằng xà phòng⟧
+vi	⟦Khoa học và công nghệ⟧
+vi	Tôi vừa thử ⟦AI⟧ mới của Google.
+vi	Bạn hỏi ⟦ai⟧ vậy?
+es	⟦OMS alerta de un nuevo brote⟧
+es	⟦Los EE. UU. suben los aranceles⟧
+es	⟦Argentina y Chile firman un acuerdo⟧
+es	⟦Lluvias en Valencia y Murcia⟧
+es	Ya pagué el ⟦IVA⟧ del trimestre.
+es	Llamé al ⟦SEPE⟧ esta mañana.
+pt	⟦ONU pede fim da guerra⟧
+pt	⟦Lula e Alckmin se reúnem em Brasília⟧
+pt	⟦Chuvas no Rio Grande do Sul⟧
+pt	Já paguei o ⟦IPTU⟧ deste ano.
+pt	Liguei para o ⟦INSS⟧ hoje cedo.
+it	⟦ONU, vertice a New York⟧
+it	⟦Neve in Piemonte e Lombardia⟧
+it	⟦Il Napoli batte la Lazio⟧
+it	Ho pagato l'⟦IMU⟧ ieri.
+it	Devo chiamare ⟦l'ASL⟧ domani.
+it	Ho scritto ⟦all'INPS⟧, ma ⟦nessuno⟧ risponde.
+fr	⟦OMS : alerte sur la rougeole⟧
+de	⟦EU einigt sich auf neue Regeln⟧
+# Contrasts for the collisions top-up 3 tipped the other way: vi ai (who) opening a question,
+# en "I am", acronyms right after a conjunction, country and region names.
+vi	⟦Ai vừa gửi tin nhắn cho tôi?⟧
+vi	⟦Ai muốn đi chơi cuối tuần?⟧
+vi	⟦Ai là tác giả cuốn sách này?⟧
+vi	⟦AI là gì và hoạt động thế nào?⟧
+vi	⟦Bộ trưởng Bộ Y tế phát biểu⟧
+en	⟦I am so tired today⟧
+en	⟦Yes, I am ready⟧
+en	⟦Who am I?⟧
+en	⟦War and Peace by Leo Tolstoy⟧
+pt	⟦O PT e o MDB fecham aliança⟧
+pt	⟦Lula e o STF discutem a reforma⟧
+es	⟦Brasil y Argentina empatan⟧
+it	⟦Il sindaco del Veneto e la Regione Lazio⟧
