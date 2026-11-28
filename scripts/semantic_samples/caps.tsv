@@ -1,4 +1,4 @@
-# Hand-written training samples for the all-caps casing classifier (piper.caps_case).
+# Hand-written training samples for the caps facet of the semantic classifier (piper.semantic_classifier).
 # One sample per line: <language>\t<text>. Text inside ⟦...⟧ is written in capitals in the input
 # (upper-cased word by word, Turkish i/ı -> İ/I) and spelled here as it is written in normal text;
 # every word of 2+ letters in it is one sample, labelled by that spelling:
@@ -649,3 +649,13 @@ pt	⟦O PT e o MDB fecham aliança⟧
 pt	⟦Lula e o STF discutem a reforma⟧
 es	⟦Brasil y Argentina empatan⟧
 it	⟦Il sindaco del Veneto e la Regione Lazio⟧
+en	⟦She was a UN interpreter for ten years⟧
+en	⟦He joined a UN mission in Mali⟧
+en	⟦A UN report blames the drought⟧
+en	⟦Students take the TOEIC in May⟧
+vi	⟦Ai đang học AI?⟧
+vi	⟦Ai sợ AI?⟧
+vi	⟦Trường nào cũng dạy AI⟧
+vi	⟦Bạn đang chờ ai?⟧
+vi	⟦Cô ấy không tin ai⟧
+vi	⟦Điểm TOEIC bao nhiêu là đủ?⟧

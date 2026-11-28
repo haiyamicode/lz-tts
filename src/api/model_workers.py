@@ -263,7 +263,7 @@ def _preload_piper_text_models() -> None:
         replacer.load()
         _LOGGER.info("Loaded context replacer")
     except FileNotFoundError:
-        _LOGGER.info("Context replacer checkpoint not found, skipping")
+        _LOGGER.info("Context replacement rules or semantic classifier not found, skipping")
     except Exception:
         _LOGGER.debug("Context replacer not available", exc_info=True)
 
@@ -513,14 +513,14 @@ def _ctc_engine(settings_data: dict[str, Any]) -> Handler:
     return handler
 
 
-def _number_modes_engine(settings_data: dict[str, Any]) -> Handler:
-    """Load the number reading-mode classifier and return the action handler."""
-    from ..piper.number_modes import get_number_modes
-    from ..text_norm.spoken import verbalize_spoken_text
+def _semantic_engine(settings_data: dict[str, Any]) -> Handler:
+    """Load the semantic classifier and return the VoxCPM text front end's handler."""
+    from ..piper.semantic_classifier import get_semantic_classifier
+    from ..text_norm.spoken import verbalize_in_context
 
     device = str(_settings_data_to_config(settings_data).pipertts.text_preprocessor_device)
-    number_modes = get_number_modes(device=device)
-    number_modes.load()
+    classifier = get_semantic_classifier(device=device)
+    classifier.load()
 
     def handler(action: str, payload: Any) -> dict[str, Any]:
         if action == "health":
@@ -528,11 +528,8 @@ def _number_modes_engine(settings_data: dict[str, Any]) -> Handler:
         if not isinstance(payload, dict):
             raise ValueError("worker payload must be an object")
         if action == "verbalize":
-            texts = [
-                verbalize_spoken_text(str(text), str(language), number_modes)
-                for text, language in payload["items"]
-            ]
-            return {"ok": True, "data": {"texts": texts}}
+            items = [(str(text), str(language)) for text, language in payload["items"]]
+            return {"ok": True, "data": {"texts": verbalize_in_context(items, classifier)}}
         raise ValueError(f"unknown worker action: {action}")
 
     return handler
@@ -567,17 +564,16 @@ def _release_sparrow_globals() -> None:
     context_replacer._replacer = None  # pylint: disable=protected-access
 
 
-def _release_number_modes_globals() -> None:
-    from ..piper import number_modes
+def _release_semantic_globals() -> None:
+    from ..piper.semantic_classifier import release_semantic_classifier
 
-    with number_modes._resolver_lock:  # pylint: disable=protected-access
-        number_modes._resolver = None  # pylint: disable=protected-access
+    release_semantic_classifier()
 
 
 # engine -> what its loader keeps in module globals (the rest lives in its handler).
 _SPEECH_ENGINE_GLOBALS: dict[str, Callable[[], None]] = {
     "sparrow": _release_sparrow_globals,
-    "numbers": _release_number_modes_globals,
+    "semantic": _release_semantic_globals,
 }
 
 # engine -> (loader, cuDNN enabled). The CUDA driver keeps a host copy of every
@@ -588,12 +584,12 @@ SPEECH_ENGINES: dict[str, tuple[Callable[[dict[str, Any]], Handler], bool]] = {
     "sparrow": (_sparrow_engine, False),
     "seed_vc": (_seed_vc_engine, True),
     "ctc": (_ctc_engine, False),
-    "numbers": (_number_modes_engine, False),
+    "semantic": (_semantic_engine, False),
 }
 
 
 def speech_worker_main(settings_data: dict[str, Any], request_queue: Any, response_queue: Any) -> None:
-    """Host Sparrow, Seed-VC, the CTC aligner and the number classifier in one GPU process.
+    """Host Sparrow, Seed-VC, the CTC aligner and the semantic classifier in one GPU process.
 
     They never run concurrently, and every GPU process pays ~1 GB of RAM for
     its own CUDA context, torch import and driver copies of the kernels it

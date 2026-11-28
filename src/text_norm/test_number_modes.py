@@ -2,8 +2,8 @@
 
 import pytest
 
-from src.piper.number_modes import DEFAULT_CHECKPOINT
-from src.text_norm.spoken import verbalize_spoken_text
+from src.piper.semantic_classifier import DEFAULT_CHECKPOINT
+from src.text_norm.spoken import verbalize_in_context, verbalize_spoken_text
 
 
 def picked(*modes):
@@ -87,16 +87,16 @@ def test_fixed_forms_need_no_mode(language, text, spoken):
     assert verbalize_spoken_text(text, language, picked()) == spoken
 
 
-@pytest.mark.skipif(not DEFAULT_CHECKPOINT.exists(), reason="No trained number mode checkpoint")
+@pytest.mark.skipif(not DEFAULT_CHECKPOINT.exists(), reason="No trained semantic classifier")
 def test_classifier_picks_the_reading_from_context():
-    from src.piper.number_modes import NumberModeResolver
+    from src.piper.semantic_classifier import get_semantic_classifier
 
-    number_modes = NumberModeResolver(device="cpu")
-    for language, text, spoken in (
+    cases = (
         ("en", "In 1982 we had 1982 apples.",
          "In nineteen eighty-two we had one thousand, nine hundred and eighty-two apples."),
         ("en", "My PIN is 4821.", "My PIN is four eight two one."),
         ("de", "Er wurde 1949 geboren.", "Er wurde neunzehnhundertneunundvierzig geboren."),
         ("zh", "他1949年出生。", "他一九四九年出生。"),
-    ):
-        assert verbalize_spoken_text(text, language, number_modes) == spoken
+    )
+    spoken = verbalize_in_context([(text, language) for language, text, _ in cases], get_semantic_classifier(device="cpu"))
+    assert spoken == [expected for _, _, expected in cases]

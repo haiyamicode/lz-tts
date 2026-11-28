@@ -1,0 +1,90 @@
+# Hand-written training samples for the replacement facet of the semantic classifier (piper.semantic_classifier).
+# One sample per line: <language>\t<text>. A token a rule in data/replacements/rules.jsonl matches (and does
+# not always replace) is written ⟦token:X⟧: R the rule's replacement applies (vi AI the technology -> "ây ai"),
+# K the token keeps its own reading.
+vi	Tin rất đáng chú ý là một hệ thống ⟦AI:R⟧ mới cho bất động sản vừa ra mắt.
+vi	Tôi dùng ⟦AI:R⟧ để phân tích dữ liệu khách hàng mỗi ngày.
+vi	Công nghệ ⟦AI:R⟧ đang thay đổi cách chúng ta làm việc.
+vi	Khóa học về ⟦AI:R⟧ được nhiều người quan tâm.
+vi	Ứng dụng ⟦AI:R⟧ trong y tế rất tiềm năng.
+vi	Sản phẩm sử dụng công nghệ ⟦AI:R⟧ tiên tiến nhất hiện nay.
+vi	Nghiên cứu về ⟦AI:R⟧ đang được đẩy mạnh ở Việt Nam.
+vi	Hệ thống ⟦AI:R⟧ có thể phân tích nhu cầu khách hàng.
+vi	Chính phủ khuyến khích phát triển ⟦AI:R⟧ trong giáo dục.
+vi	Startup về ⟦AI:R⟧ vừa gọi vốn thành công.
+vi	Công ty đã triển khai giải pháp ⟦AI:R⟧ cho chuỗi cung ứng.
+vi	Nhờ có ⟦AI:R⟧, quy trình sản xuất trở nên hiệu quả hơn.
+vi	Chuyên gia về ⟦AI:R⟧ đã chia sẻ tại hội nghị.
+vi	Báo cáo mới nhất về ⟦AI:R⟧ rất đáng chú ý.
+vi	Hội thảo quốc tế về ⟦AI:R⟧ sẽ được tổ chức tại Hà Nội.
+vi	Việc áp dụng ⟦AI:R⟧ vào sản xuất đã mang lại hiệu quả.
+vi	Mô hình ⟦AI:R⟧ đã đạt được kết quả ấn tượng.
+vi	Thị trường ⟦AI:R⟧ toàn cầu đang tăng trưởng mạnh.
+vi	⟦AI:R⟧ giúp tối ưu hóa quy trình kinh doanh.
+vi	Đội ngũ phát triển ⟦AI:R⟧ gồm các chuyên gia hàng đầu.
+vi	Nhân viên được đào tạo về ⟦AI:R⟧ và học máy.
+vi	Cuộc thi về ⟦AI:R⟧ dành cho sinh viên toàn quốc.
+vi	Bài viết phân tích tác động của ⟦AI:R⟧ đến xã hội.
+vi	Phiên bản mới hỗ trợ tính năng ⟦AI:R⟧ nâng cao.
+vi	Kết quả thử nghiệm ⟦AI:R⟧ vượt ngoài mong đợi.
+vi	Ngành công nghiệp ⟦AI:R⟧ đang thay đổi nhanh chóng.
+vi	Giải pháp ⟦AI:R⟧ đã giúp giảm chi phí đáng kể.
+vi	Xu hướng ⟦AI:R⟧ năm nay rất đáng theo dõi.
+vi	Công nghệ ⟦AI:R⟧ có thể ứng dụng trong nhiều lĩnh vực.
+vi	Đối tác quốc tế hợp tác phát triển ⟦AI:R⟧ tại Việt Nam.
+vi	Nhu cầu nhân lực ⟦AI:R⟧ đang tăng cao.
+vi	Hệ sinh thái ⟦AI:R⟧ ngày càng phát triển.
+vi	Chính sách hỗ trợ phát triển ⟦AI:R⟧ đã được ban hành.
+vi	Công nghệ ⟦AI:R⟧ đã được cấp bằng sáng chế.
+vi	Nhiều doanh nghiệp đang chuyển đổi sang sử dụng ⟦AI:R⟧.
+vi	Tương lai của ⟦AI:R⟧ rất hứa hẹn.
+vi	Hệ thống sử dụng ⟦AI:R⟧ có độ chính xác cao.
+vi	Nhờ ⟦AI:R⟧, hiệu suất làm việc tăng đáng kể.
+vi	Dự án ứng dụng ⟦AI:R⟧ đã hoàn thành giai đoạn thử nghiệm.
+vi	Sản phẩm tích hợp ⟦AI:R⟧ đã ra mắt thị trường.
+vi	Viện nghiên cứu về ⟦AI:R⟧ vừa được thành lập.
+vi	Chi phí triển khai ⟦AI:R⟧ đang giảm dần.
+vi	Mục tiêu áp dụng ⟦AI:R⟧ vào thực tế trong năm nay.
+vi	Trí tuệ nhân tạo hay ⟦AI:R⟧ là ngành hot nhất hiện nay.
+vi	Các tập đoàn lớn đang đầu tư mạnh vào ⟦AI:R⟧.
+vi	Robot sử dụng ⟦AI:R⟧ có thể thay thế con người.
+vi	Xe tự lái dựa trên công nghệ ⟦AI:R⟧.
+vi	Chatbot ⟦AI:R⟧ hỗ trợ khách hàng 24/7.
+vi	Học máy và ⟦AI:R⟧ đang trở thành tiêu chuẩn mới.
+vi	Dữ liệu lớn kết hợp với ⟦AI:R⟧ tạo ra giá trị to lớn.
+vi	CEO công ty ⟦AI:R⟧ Solutions vừa phát biểu tại hội nghị.
+vi	⟦AI:K⟧ ĐÃ LÀM VIỆC NÀY?
+vi	⟦AI:K⟧ ĐI CHỢ HÔM NAY?
+vi	⟦AI:K⟧ MUỐN ĐI CHƠI?
+vi	⟦AI:K⟧ ĐỨNG NGOÀI CỬA VẬY?
+vi	⟦AI:K⟧ ĐÃ ĂN HẾT BÁNH RỒI?
+vi	⟦AI:K⟧ ĐI QUA ĐÂY VỪA RỒI?
+vi	⟦AI:K⟧ NÓI VẬY?
+vi	⟦AI:K⟧ ĐƯA CHO BẠN CÁI NÀY?
+vi	⟦AI:K⟧ DẠY BẠN HÁT?
+vi	⟦AI:K⟧ GỌI ĐIỆN CHO BẠN?
+vi	⟦AI:K⟧ MỞ CỬA?
+vi	⟦AI:K⟧ VỪA ĐẾN?
+vi	⟦AI:K⟧ LÀM RƠI CHÌA KHÓA?
+vi	⟦AI:K⟧ ĐẬP CỬA?
+vi	⟦AI:K⟧ BẬT ĐÈN?
+vi	KHÔNG CÓ ⟦AI:K⟧ Ở NHÀ.
+vi	KHÔNG CÓ ⟦AI:K⟧ TRONG PHÒNG.
+vi	KHÔNG CÓ ⟦AI:K⟧ ĐẾN.
+vi	KHÔNG CÓ ⟦AI:K⟧ TRẢ LỜI.
+vi	KHÔNG CÓ ⟦AI:K⟧ NGOÀI ĐÓ.
+vi	KHÔNG CÓ ⟦AI:K⟧ BIẾT CÂU TRẢ LỜI.
+vi	KHÔNG CÓ ⟦AI:K⟧ MUỐN ĐI.
+vi	KHÔNG CÓ ⟦AI:K⟧ NHẬN LỖI.
+vi	KHÔNG CÓ ⟦AI:K⟧ Ở ĐÓ HẾT.
+vi	KHÔNG CÓ ⟦AI:K⟧ NGHE THẤY.
+vi	CÓ ⟦AI:K⟧ GỌI BẠN ĐÓ.
+vi	CÓ ⟦AI:K⟧ ĐỢI BẠN PHÍA TRƯỚC.
+vi	CÓ ⟦AI:K⟧ MUỐN THAM GIA KHÔNG?
+vi	CÓ ⟦AI:K⟧ Ở TRONG PHÒNG ĐÓ.
+vi	CÓ ⟦AI:K⟧ NHÌN THẤY KHÔNG?
+vi	CÓ ⟦AI:K⟧ VỪA ĐẾN TÌM BẠN.
+vi	CÓ ⟦AI:K⟧ ĐỂ LẠI THƯ CHO BẠN.
+vi	BẠN CÓ BIẾT ⟦AI:K⟧ KHÔNG?
+vi	BẠN CÓ THẤY ⟦AI:K⟧ KHÔNG?
+vi	BẠN QUEN ⟦AI:K⟧ Ở ĐÂY?

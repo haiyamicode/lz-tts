@@ -10,14 +10,11 @@ Or directly: python -m unittest src/piper/test_context_replacer.py
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
 
 # Ensure src/ is on path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from piper.context_replacer import (
-    ContextReplacerClassifier,
-    _Match,
     _PatternRule,
     _RuleEntry,
     _find_pattern_matches,
@@ -221,11 +218,10 @@ class TestTokenMatching(unittest.TestCase):
 
 
 # =============================================================================
-# FULL REPLACEMENT TESTS (requires trained model checkpoint)
+# FULL REPLACEMENT TESTS (requires the trained semantic classifier)
 # =============================================================================
 
-_CHECKPOINT_PATH = Path(__file__).parent.parent.parent / "data" / "replacements" / "best.pt"
-_RULES_PATH = Path(__file__).parent.parent.parent / "data" / "replacements" / "rules.jsonl"
+from piper.semantic_classifier import DEFAULT_CHECKPOINT as _CHECKPOINT_PATH  # noqa: E402
 
 
 @unittest.skipUnless(_CHECKPOINT_PATH.exists(), "No trained checkpoint found")
@@ -233,11 +229,7 @@ class TestContextReplacer(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         from piper.context_replacer import ContextReplacer
-        cls.replacer = ContextReplacer(
-            checkpoint_path=_CHECKPOINT_PATH,
-            rules_path=_RULES_PATH,
-            device="cpu",
-        )
+        cls.replacer = ContextReplacer(device="cpu")
         cls.replacer.load()
 
     # --- AI classifier tests ---
@@ -300,6 +292,10 @@ class TestContextReplacer(unittest.TestCase):
         self.assertIn("10.000.000", result)
 
     # --- Language filter tests ---
+
+    def test_bare_language_code(self):
+        result = self.replacer.apply_replacements("CEO công ty phát biểu", "vi")
+        self.assertIn("xi i ô", result)
 
     def test_english_no_change(self):
         text = "A new AI system for real estate"

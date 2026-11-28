@@ -1,0 +1,392 @@
+# Hand-written training samples for the slash facet of the semantic classifier (piper.semantic_classifier).
+# One sample per line: <language>\t<text>. Every run of non-space characters that holds a slash and a
+# letter is decided (leading/trailing quotes, brackets and sentence punctuation trimmed); write it as
+# ⟦run:X⟧ with X:
+#   C comma  alternatives read with a short pause, never "or": he/she, yes/no, and/or, Tolstoy/Tolstoi
+#   J join   one unit, no pause: AC/DC, TCP/IP, a Hanoi/Saigon flight, a mother/daughter duo
+#   P per    a rate, read with the language's "per" word: $5/month, 3 lần/ngày, €/kg, km/h
+#   S slash  the slash itself is read: /usr/bin, r/science, a file path, a web address
+# Slashes between digits only (1/2, 12/05/2024, 24/7) are the number facet's and stay unmarked.
+# Fixed abbreviations (w/, c/o, n/a) are left out.
+
+en	Please write ⟦he/she:C⟧ in the blank.
+en	Every student must bring ⟦his/her:C⟧ own laptop.
+en	Answer ⟦yes/no:C⟧ to each question.
+en	It is a simple ⟦yes/no:J⟧ question.
+en	Write a ⟦yes/no:J⟧ answer on the form.
+en	You can pay by cash ⟦and/or:C⟧ card.
+en	The author is spelled ⟦Tolstoy/Tolstoi:C⟧ in older books.
+en	Her name is ⟦Catherine/Katherine:C⟧, I never remember which.
+en	The town is called ⟦Kiev/Kyiv:C⟧ depending on the map.
+en	Dear ⟦Sir/Madam:C⟧, thank you for your letter.
+en	Choose ⟦black/white:C⟧ for the frame.
+en	Pick a ⟦small/medium/large:C⟧ size at checkout.
+en	Mark each statement ⟦true/false:C⟧.
+en	It was a ⟦true/false:J⟧ quiz with twenty items.
+en	Bring your passport ⟦or/and:C⟧ ID card.
+en	Bring a ⟦passport/ID:C⟧ to the gate.
+en	Is the meeting on ⟦Monday/Tuesday:C⟧? I forgot.
+en	Use the ⟦on/off:J⟧ switch on the back.
+en	Flip it ⟦on/off:C⟧ a few times.
+en	The ⟦pass/fail:J⟧ grading starts next term.
+en	Results will be ⟦pass/fail:C⟧ only.
+en	The ⟦mother/daughter:J⟧ duo opened a bakery.
+en	The ⟦father/son:J⟧ team won the race.
+en	Clint Eastwood, ⟦actor/director:J⟧, turns ninety.
+en	She is a ⟦singer/songwriter:J⟧ from Ohio.
+en	He works as a ⟦writer/producer:J⟧ on the show.
+en	Is he a writer ⟦or/and:C⟧ a producer?
+en	We are looking for a ⟦designer/developer:J⟧ who can do both.
+en	I grew up listening to ⟦AC/DC:J⟧.
+en	The network uses ⟦TCP/IP:J⟧.
+en	The ⟦I/O:J⟧ speed is the bottleneck.
+en	We ran an ⟦A/B:J⟧ test on the button.
+en	Version ⟦A/B:C⟧, whichever loads first.
+en	The ⟦OS/2:J⟧ operating system was released by IBM.
+en	Book the ⟦London/Paris:J⟧ train early.
+en	You can fly to ⟦London/Paris:C⟧, both are cheap in May.
+en	The ⟦Dallas/Fort:J⟧ Worth airport is huge.
+en	The ⟦Nike/Adidas:J⟧ rivalry is decades old.
+en	Do you want ⟦Nike/Adidas:C⟧ shoes?
+en	The ⟦Spring/Summer:J⟧ 2025 collection is out.
+en	The ⟦Israel/Palestine:J⟧ conflict dominated the summit.
+en	Visit ⟦Spain/Portugal:C⟧ in the autumn, either is lovely.
+en	The ⟦Spain/Portugal:J⟧ border is open again.
+en	It costs ⟦$5/month:P⟧ after the trial.
+en	The plan is ⟦$12/month:P⟧ or $120 a year.
+en	Rent is ⟦£900/month:P⟧ plus bills.
+en	Petrol is ⟦€1.80/litre:P⟧ this week.
+en	Quotes are given in ⟦$/barrel:P⟧.
+en	The car reached 200 ⟦km/h:P⟧ on the straight.
+en	Light travels at about 300,000 ⟦km/s:P⟧.
+en	Wind speed was 15 ⟦m/s:P⟧ at the summit.
+en	Take one tablet, 3 ⟦times/day:P⟧ after meals.
+en	She types 90 ⟦words/minute:P⟧.
+en	The pump moves 20 ⟦litres/second:P⟧.
+en	The fee is 50 ⟦dollars/hour:P⟧ for consulting.
+en	Apples are ⟦$2/lb:P⟧ at the market.
+en	Prices in ⟦€/kg:P⟧ are on the label.
+en	The tax is 3 ⟦cents/gallon:P⟧.
+en	The data plan gives 10 ⟦GB/month:P⟧.
+en	Downloads run at 50 ⟦MB/s:P⟧.
+en	Plant 4 ⟦seeds/hole:P⟧ and water well.
+en	The dose is 5 ⟦mg/kg:P⟧ of body weight.
+en	The binary lives in ⟦/usr/bin:S⟧ on most systems.
+en	Open ⟦/etc/hosts:S⟧ as root.
+en	Save the file in ⟦Documents/Work:S⟧.
+en	The script is ⟦src/main.py:S⟧.
+en	I posted it on ⟦r/science:S⟧ last night.
+en	Join ⟦r/AskHistorians:S⟧ for good answers.
+en	Ask on ⟦r/learnpython:S⟧ if you are stuck.
+en	Type ⟦/help:S⟧ to see the commands.
+en	Use the ⟦/remind:S⟧ command in Slack.
+en	The pricing page is ⟦example.com/pricing:S⟧.
+en	Read more at ⟦nytimes.com/climate:S⟧.
+en	The repo is ⟦github.com/openai/whisper:S⟧.
+en	Follow ⟦u/spez:S⟧ for updates.
+en	The ⟦and/or:J⟧ construction annoys editors.
+en	Write ⟦his/her:C⟧ name and date of birth.
+en	The ⟦pro/con:J⟧ list was long.
+en	The ⟦student/teacher:J⟧ ratio is twelve to one.
+en	Every ⟦student/teacher:C⟧ must sign in at the desk.
+en	It is a ⟦love/hate:J⟧ relationship.
+en	The ⟦Jekyll/Hyde:J⟧ split in his personality is obvious.
+en	The ⟦owner/operator:J⟧ drives the truck himself.
+en	The ⟦bed/breakfast:J⟧ place on the corner closed.
+en	The ⟦Microsoft/OpenAI:J⟧ deal was renegotiated.
+en	Ask ⟦Microsoft/OpenAI:C⟧ support, whichever answers.
+en	Gather the ⟦who/what/when:J⟧ details first.
+en	The ⟦read/write:J⟧ head failed.
+en	The disk is ⟦read/write:C⟧ or read-only, check it.
+en	The ⟦Mac/PC:J⟧ debate never ends.
+en	Use a ⟦Mac/PC:C⟧ with at least 8 GB of memory.
+en	The ⟦Fahrenheit/Celsius:J⟧ conversion is easy.
+en	Show the temperature in ⟦Fahrenheit/Celsius:C⟧.
+en	He scored 30 ⟦points/game:P⟧ last season.
+en	The bus runs 4 ⟦trips/hour:P⟧ at rush hour.
+en	The ⟦North/South:J⟧ divide is economic.
+en	Head ⟦north/south:C⟧ until you see the sign.
+
+vi	Vui lòng chọn ⟦có/không:C⟧ cho mỗi câu hỏi.
+vi	Đây là câu hỏi ⟦có/không:J⟧, trả lời ngắn thôi.
+vi	Giới tính: ⟦Nam/Nữ:C⟧.
+vi	Kính gửi ⟦anh/chị:C⟧, chúng tôi xin thông báo.
+vi	Mời ⟦ông/bà:C⟧ ký vào đây.
+vi	Các ⟦thầy/cô:C⟧ vui lòng nộp điểm trước thứ Sáu.
+vi	Lớp học buổi ⟦sáng/chiều:C⟧, tùy bạn chọn.
+vi	Liên hệ qua ⟦Facebook/Zalo:C⟧ để được tư vấn.
+vi	Bạn dùng ⟦iPhone/Android:C⟧ đều cài được.
+vi	Cuộc chiến ⟦iPhone/Android:J⟧ chưa bao giờ hạ nhiệt.
+vi	Chuyến bay ⟦Hà Nội/TP.HCM:J⟧ bị hoãn ba tiếng.
+vi	Tuyến đường sắt ⟦Hà Nội/Lào Cai:J⟧ vừa nâng cấp.
+vi	Giao hàng tận nơi tại ⟦Hà Nội/TP.HCM:C⟧, các tỉnh khác gửi bưu điện.
+vi	Văn phòng ở ⟦Hà Nội/Đà Nẵng:C⟧, bạn chọn nơi gần nhất.
+vi	Cặp đôi ⟦mẹ/con:J⟧ này mở tiệm bánh ở Huế.
+vi	Bộ đôi ⟦cha/con:J⟧ vô địch giải chạy.
+vi	Anh ấy là ⟦ca sĩ/nhạc sĩ:J⟧ nổi tiếng.
+vi	Cô ấy làm ⟦biên tập/dẫn chương trình:J⟧ cho đài.
+vi	Uống thuốc 3 ⟦lần/ngày:P⟧ sau bữa ăn.
+vi	Mỗi người uống 2 ⟦viên/ngày:P⟧.
+vi	Thịt bò giá 280.000 ⟦đồng/kg:P⟧.
+vi	Rau muống chỉ 10.000 ⟦đ/bó:P⟧ ở chợ.
+vi	Phí gửi xe 5.000 ⟦đồng/lượt:P⟧.
+vi	Lương 50.000 ⟦đồng/giờ:P⟧ cho sinh viên.
+vi	Xe chạy 60 ⟦km/h:P⟧ trong khu dân cư.
+vi	Gió giật 20 ⟦m/s:P⟧ ở ven biển.
+vi	Phòng ở 4 ⟦người/phòng:P⟧, có điều hòa.
+vi	Mỗi suất ăn 35.000 ⟦đồng/suất:P⟧.
+vi	Nhân viên làm 40 ⟦giờ/tuần:P⟧.
+vi	Động cơ quay 3.000 ⟦vòng/phút:P⟧.
+vi	Gói cước 5 ⟦GB/ngày:P⟧ rất tiện.
+vi	Giá vàng 8 triệu ⟦đồng/chỉ:P⟧.
+vi	Tốc độ tải 100 ⟦MB/s:P⟧.
+vi	Học phí 2 triệu ⟦đồng/tháng:P⟧.
+vi	Tiền thuê nhà 5 ⟦triệu/tháng:P⟧ chưa gồm điện nước.
+vi	Mỗi ⟦tháng/năm:C⟧ đều có báo cáo riêng.
+vi	Ghi rõ ⟦ngày/tháng/năm:J⟧ sinh vào ô này.
+vi	Ghi ngày sinh theo dạng ⟦ngày/tháng/năm:J⟧.
+vi	Tệp nằm trong thư mục ⟦/home/user:S⟧ của máy chủ.
+vi	Mở tệp ⟦config/app.json:S⟧ để sửa cấu hình.
+vi	Xem thêm tại ⟦vnexpress.net/the-thao:S⟧.
+vi	Trang tuyển dụng là ⟦fpt.com.vn/tuyen-dung:S⟧.
+vi	Mình đã đăng lên ⟦r/VietNam:S⟧ hôm qua.
+vi	Gõ lệnh ⟦/start:S⟧ để bắt đầu trò chuyện với bot.
+vi	Học sinh mang theo ⟦bút/thước:C⟧ khi đi thi.
+vi	Bạn có thể chọn ⟦trà/cà phê:C⟧ miễn phí.
+vi	Quán có món ⟦trà/cà phê:C⟧ và bánh ngọt.
+vi	Hợp đồng ⟦mua/bán:J⟧ nhà đã được công chứng.
+vi	Bạn muốn ⟦mua/bán:C⟧ thì liên hệ chủ nhà.
+vi	Tỉ lệ ⟦giáo viên/học sinh:J⟧ là một trên hai mươi.
+vi	Mỗi ⟦giáo viên/học sinh:C⟧ phải đeo thẻ.
+vi	Chọn ⟦đỏ/xanh:C⟧ cho áo đội.
+vi	Trận ⟦Việt Nam/Thái Lan:J⟧ diễn ra tối nay.
+vi	Đội tuyển ⟦Việt Nam/Thái Lan:C⟧ sẽ vào chung kết, chưa biết đội nào.
+vi	Mối quan hệ ⟦yêu/ghét:J⟧ giữa hai người kéo dài nhiều năm.
+vi	Nút ⟦bật/tắt:J⟧ nằm ở mặt sau.
+vi	Hãy ⟦bật/tắt:C⟧ máy vài lần.
+vi	Tên tác giả viết là ⟦Tolstoy/Tolstoi:C⟧ tùy bản dịch.
+vi	Thủ đô Ukraina được viết ⟦Kiev/Kyiv:C⟧ tùy tài liệu.
+vi	Cả ⟦anh/em:C⟧ đều phải có mặt.
+vi	Học sinh ⟦nam/nữ:C⟧ xếp thành hai hàng.
+vi	Bài kiểm tra ⟦đúng/sai:J⟧ có hai mươi câu.
+vi	Đánh dấu ⟦đúng/sai:C⟧ cho từng câu.
+vi	Ban nhạc ⟦AC/DC:J⟧ sắp lưu diễn châu Á.
+vi	Giao thức ⟦TCP/IP:J⟧ là nền tảng của internet.
+vi	Chúng tôi chạy thử nghiệm ⟦A/B:J⟧ cho trang chủ.
+vi	Chi phí tính theo ⟦đồng/km:P⟧.
+vi	Giá điện tính bằng ⟦đồng/kWh:P⟧.
+vi	Tiền điện 3.000 ⟦đồng/số:P⟧.
+vi	Mỗi bàn 10 ⟦người/bàn:P⟧ là vừa.
+vi	Xe buýt chạy 15 ⟦phút/chuyến:P⟧.
+vi	Thời gian chạy 4 ⟦phút/km:P⟧ là khá nhanh.
+vi	Bác sĩ dặn uống 2 ⟦lít/ngày:P⟧ nước.
+vi	Đội ngũ ⟦bác sĩ/y tá:C⟧ trực suốt đêm.
+vi	Hệ thống ⟦bác sĩ/y tá:J⟧ phối hợp rất tốt.
+vi	Nhân vật ⟦Jekyll/Hyde:J⟧ có hai nhân cách.
+
+es	Escriba ⟦él/ella:C⟧ en el espacio.
+es	Responda ⟦sí/no:C⟧ a cada pregunta.
+es	Es una pregunta de ⟦sí/no:J⟧.
+es	Puede pagar en efectivo ⟦y/o:C⟧ con tarjeta.
+es	Estimado ⟦Sr./Sra.:C⟧ García, le escribimos por su pedido.
+es	Elija ⟦blanco/negro:C⟧ para la funda.
+es	El ⟦blanco/negro:J⟧ de la película es precioso.
+es	El vuelo ⟦Madrid/Barcelona:J⟧ sale cada hora.
+es	Puede viajar a ⟦Madrid/Barcelona:C⟧, ambas tienen tren.
+es	La ⟦cantante/compositora:J⟧ ganó un Grammy.
+es	Buscamos un ⟦diseñador/programador:J⟧ que haga ambas cosas.
+es	El dúo ⟦madre/hija:J⟧ abrió una panadería.
+es	El tomate cuesta 2 ⟦€/kg:P⟧ en el mercado.
+es	Cobra 15 ⟦euros/hora:P⟧ por las clases.
+es	El alquiler es de 900 ⟦€/mes:P⟧.
+es	El coche iba a 120 ⟦km/h:P⟧.
+es	El viento sopló a 30 ⟦m/s:P⟧.
+es	Tome una pastilla 3 ⟦veces/día:P⟧.
+es	La tarifa es de 10 ⟦€/hora:P⟧ en el centro.
+es	El plan cuesta 8 ⟦dólares/mes:P⟧.
+es	Gana 2.000 ⟦pesos/día:P⟧.
+es	Los precios están en ⟦€/kg:P⟧.
+es	La dosis es de 5 ⟦mg/kg:P⟧.
+es	Corre a 5 ⟦min/km:P⟧.
+es	La red llega a 100 ⟦MB/s:P⟧.
+es	Hay 25 ⟦alumnos/clase:P⟧ como máximo.
+es	El archivo está en ⟦/usr/local:S⟧.
+es	Guárdalo en ⟦Documentos/Trabajo:S⟧.
+es	Más información en ⟦elpais.com/deportes:S⟧.
+es	Lo publiqué en ⟦r/spain:S⟧ anoche.
+es	Escribe ⟦/ayuda:S⟧ para ver los comandos.
+es	La relación ⟦amor/odio:J⟧ entre ellos es famosa.
+es	El interruptor de ⟦encendido/apagado:J⟧ está detrás.
+es	Marque ⟦verdadero/falso:C⟧ en cada frase.
+es	Fue un examen de ⟦verdadero/falso:J⟧.
+es	El autor se escribe ⟦Tolstói/Tolstoi:C⟧ según la edición.
+es	Lleve su ⟦DNI/pasaporte:C⟧ a la entrada.
+es	Se escucha ⟦AC/DC:J⟧ en todo el bar.
+es	El protocolo ⟦TCP/IP:J⟧ es antiguo.
+es	Hicimos una prueba ⟦A/B:J⟧ en la web.
+es	La frontera ⟦España/Portugal:J⟧ se reabrió.
+es	Visite ⟦España/Portugal:C⟧ en otoño.
+es	El partido ⟦Real Madrid/Barça:J⟧ fue intenso.
+es	Cada ⟦profesor/alumno:C⟧ debe registrarse.
+es	La ratio ⟦profesor/alumno:J⟧ es baja.
+es	La colección ⟦primavera/verano:J⟧ ya está en tiendas.
+es	Venga ⟦lunes/martes:C⟧, cualquiera de los dos.
+es	El colegio admite ⟦niños/niñas:C⟧ desde los tres años.
+es	El ⟦actor/director:J⟧ presentó su película.
+es	La gasolina está a 1,70 ⟦€/litro:P⟧.
+es	El ⟦Norte/Sur:J⟧ del país vota distinto.
+
+pt	Escreva ⟦ele/ela:C⟧ no espaço.
+pt	Responda ⟦sim/não:C⟧ a cada pergunta.
+pt	É uma pergunta de ⟦sim/não:J⟧.
+pt	Pode pagar em dinheiro ⟦e/ou:C⟧ cartão.
+pt	Prezado ⟦Sr./Sra.:C⟧ Silva, recebemos o seu pedido.
+pt	Escolha ⟦preto/branco:C⟧ para a capa.
+pt	O voo ⟦Rio/São Paulo:J⟧ sai de hora em hora.
+pt	A ponte aérea ⟦Rio/São Paulo:J⟧ voltou a operar.
+pt	Pode viajar para ⟦Lisboa/Porto:C⟧, as duas têm comboio.
+pt	A ligação ⟦Lisboa/Porto:J⟧ demora três horas.
+pt	O ⟦cantor/compositor:J⟧ lançou um disco novo.
+pt	A dupla ⟦mãe/filha:J⟧ abriu uma padaria.
+pt	A assinatura custa R$ ⟦30/mês:P⟧.
+pt	O tomate está a 5 ⟦reais/kg:P⟧.
+pt	O aluguel é de 2.000 ⟦reais/mês:P⟧.
+pt	O carro estava a 110 ⟦km/h:P⟧.
+pt	Tome um comprimido 2 ⟦vezes/dia:P⟧.
+pt	Ganha 80 ⟦reais/dia:P⟧ como diarista.
+pt	A hora custa 50 ⟦€/hora:P⟧ em Lisboa.
+pt	A dose é de 10 ⟦mg/kg:P⟧.
+pt	A internet chega a 300 ⟦MB/s:P⟧.
+pt	Os preços estão em ⟦R$/kg:P⟧.
+pt	O combustível está a 6 ⟦reais/litro:P⟧.
+pt	São 30 ⟦alunos/turma:P⟧ no máximo.
+pt	O arquivo está em ⟦/var/log:S⟧.
+pt	Salve em ⟦Documentos/Trabalho:S⟧.
+pt	Leia mais em ⟦g1.globo.com/economia:S⟧.
+pt	Postei no ⟦r/brasil:S⟧ ontem.
+pt	Digite ⟦/ajuda:S⟧ para ver os comandos.
+pt	A relação ⟦amor/ódio:J⟧ entre eles é antiga.
+pt	O botão ⟦liga/desliga:J⟧ fica atrás.
+pt	Marque ⟦verdadeiro/falso:C⟧ em cada frase.
+pt	Foi uma prova de ⟦verdadeiro/falso:J⟧.
+pt	O nome aparece como ⟦Tolstói/Tolstoi:C⟧ nas traduções.
+pt	Traga ⟦RG/CPF:C⟧ no dia da prova.
+pt	O show do ⟦AC/DC:J⟧ esgotou.
+pt	O protocolo ⟦TCP/IP:J⟧ é a base da internet.
+pt	Fizemos um teste ⟦A/B:J⟧ no site.
+pt	O clássico ⟦Flamengo/Fluminense:J⟧ lotou o Maracanã.
+pt	Torça por ⟦Flamengo/Fluminense:C⟧, tanto faz, venha ao jogo.
+pt	Cada ⟦professor/aluno:C⟧ deve fazer o cadastro.
+pt	A razão ⟦professor/aluno:J⟧ é baixa.
+pt	A coleção ⟦outono/inverno:J⟧ chegou às lojas.
+pt	Venha ⟦segunda/terça:C⟧, qualquer dia serve.
+pt	O ⟦ator/diretor:J⟧ apresentou o filme.
+pt	A fronteira ⟦Brasil/Argentina:J⟧ está aberta.
+pt	Viaje para ⟦Brasil/Argentina:C⟧ no verão.
+
+it	Scrivi ⟦lui/lei:C⟧ nello spazio.
+it	Rispondi ⟦sì/no:C⟧ a ogni domanda.
+it	È una domanda ⟦sì/no:J⟧.
+it	Puoi pagare in contanti ⟦e/o:C⟧ con carta.
+it	Gentile ⟦Sig./Sig.ra:C⟧ Rossi, abbiamo ricevuto l'ordine.
+it	Scegli ⟦bianco/nero:C⟧ per la cover.
+it	Il treno ⟦Roma/Milano:J⟧ parte ogni mezz'ora.
+it	Puoi andare a ⟦Roma/Milano:C⟧, entrambe hanno l'aeroporto.
+it	⟦L'attore/regista:J⟧ ha presentato il film.
+it	Il ⟦cantautore/produttore:J⟧ ha vinto Sanremo.
+it	Il duo ⟦madre/figlia:J⟧ ha aperto un forno.
+it	I pomodori costano 3 ⟦€/kg:P⟧.
+it	L'affitto è di 800 ⟦€/mese:P⟧.
+it	Va a 130 ⟦km/h:P⟧ in autostrada.
+it	Prendere una compressa 2 ⟦volte/giorno:P⟧.
+it	Le lezioni costano 20 ⟦euro/ora:P⟧.
+it	La dose è di 5 ⟦mg/kg:P⟧.
+it	La benzina è a 1,90 ⟦€/litro:P⟧.
+it	La rete arriva a 1 ⟦GB/s:P⟧.
+it	Ci sono 25 ⟦alunni/classe:P⟧.
+it	I prezzi sono in ⟦€/kg:P⟧.
+it	Il vento soffia a 20 ⟦m/s:P⟧.
+it	Il file è in ⟦/etc/nginx:S⟧.
+it	Salvalo in ⟦Documenti/Lavoro:S⟧.
+it	Leggi su ⟦repubblica.it/sport:S⟧.
+it	L'ho postato su ⟦r/italy:S⟧ ieri.
+it	Scrivi ⟦/aiuto:S⟧ per i comandi.
+it	Il rapporto ⟦amore/odio:J⟧ tra loro è noto.
+it	L'interruttore ⟦acceso/spento:J⟧ è dietro.
+it	Segna ⟦vero/falso:C⟧ per ogni frase.
+it	È stato un test ⟦vero/falso:J⟧.
+it	L'autore si scrive ⟦Tolstoj/Tolstoi:C⟧ secondo l'edizione.
+it	Porta ⟦carta d'identità/passaporto:C⟧ all'ingresso.
+it	Il concerto degli ⟦AC/DC:J⟧ è esaurito.
+it	Il protocollo ⟦TCP/IP:J⟧ è vecchio.
+it	Abbiamo fatto un test ⟦A/B:J⟧ sul sito.
+it	Il derby ⟦Inter/Milan:J⟧ è stasera.
+it	Tifa ⟦Inter/Milan:C⟧, non importa, vieni allo stadio.
+it	Ogni ⟦docente/studente:C⟧ deve registrarsi.
+it	Il rapporto ⟦docente/studente:J⟧ è basso.
+it	La collezione ⟦autunno/inverno:J⟧ è nei negozi.
+it	Vieni ⟦lunedì/martedì:C⟧, va bene uno qualsiasi.
+it	Il confine ⟦Italia/Svizzera:J⟧ è aperto.
+it	Visita ⟦Italia/Svizzera:C⟧ in estate.
+
+fr	Écrivez ⟦il/elle:C⟧ dans la case.
+fr	Répondez ⟦oui/non:C⟧ à chaque question.
+fr	C'est une question ⟦oui/non:J⟧.
+fr	Vous pouvez payer en espèces ⟦et/ou:C⟧ par carte.
+fr	⟦Madame/Monsieur:C⟧, nous avons bien reçu votre lettre.
+fr	Le TGV ⟦Paris/Lyon:J⟧ part toutes les heures.
+fr	Vous pouvez aller à ⟦Paris/Lyon:C⟧, les deux ont un aéroport.
+fr	⟦L'auteur/compositeur:J⟧ sort un album.
+fr	Le duo ⟦mère/fille:J⟧ a ouvert une boulangerie.
+fr	Les tomates sont à 3 ⟦€/kg:P⟧.
+fr	Le loyer est de 900 ⟦€/mois:P⟧.
+fr	La voiture roulait à 130 ⟦km/h:P⟧.
+fr	Prendre un comprimé 3 ⟦fois/jour:P⟧.
+fr	Les cours coûtent 25 ⟦euros/heure:P⟧.
+fr	La dose est de 5 ⟦mg/kg:P⟧.
+fr	Le fichier est dans ⟦/usr/share:S⟧.
+fr	Lisez la suite sur ⟦lemonde.fr/economie:S⟧.
+fr	Je l'ai posté sur ⟦r/france:S⟧ hier.
+fr	Tapez ⟦/aide:S⟧ pour voir les commandes.
+fr	Une relation ⟦amour/haine:J⟧ les unit.
+fr	Cochez ⟦vrai/faux:C⟧ pour chaque phrase.
+fr	C'était un quiz ⟦vrai/faux:J⟧.
+fr	Le nom s'écrit ⟦Tolstoï/Tolstoi:C⟧ selon l'édition.
+fr	Le protocole ⟦TCP/IP:J⟧ date des années 1970.
+fr	Le concert ⟦d'AC/DC:J⟧ affiche complet.
+fr	Le match ⟦PSG/OM:J⟧ a lieu dimanche.
+fr	Chaque ⟦élève/professeur:C⟧ doit badger à l'entrée.
+fr	Venez ⟦lundi/mardi:C⟧, peu importe.
+fr	L'essence est à 1,85 ⟦€/litre:P⟧.
+
+de	Schreiben Sie ⟦er/sie:C⟧ in das Feld.
+de	Antworten Sie mit ⟦ja/nein:C⟧ auf jede Frage.
+de	Das ist eine ⟦Ja/Nein-Frage:J⟧.
+de	Sie können bar ⟦und/oder:C⟧ mit Karte zahlen.
+de	Sehr geehrte ⟦Damen/Herren:C⟧, wir bestätigen Ihre Bestellung.
+de	Der ICE ⟦Hamburg/Berlin:J⟧ fährt stündlich.
+de	Sie können nach ⟦Hamburg/Berlin:C⟧ fliegen, beides ist günstig.
+de	Der ⟦Sänger/Songwriter:J⟧ tourt durch Europa.
+de	Das ⟦Mutter/Tochter-Duo:J⟧ eröffnet eine Bäckerei.
+de	Tomaten kosten 3 ⟦€/kg:P⟧.
+de	Die Miete beträgt 1.200 ⟦€/Monat:P⟧.
+de	Auf der Autobahn fuhr er 180 ⟦km/h:P⟧.
+de	Dreimal täglich, also 3 ⟦Tabletten/Tag:P⟧.
+de	Der Kurs kostet 40 ⟦Euro/Stunde:P⟧.
+de	Die Dosis beträgt 5 ⟦mg/kg:P⟧.
+de	Die Datei liegt in ⟦/var/www:S⟧.
+de	Mehr dazu auf ⟦spiegel.de/wirtschaft:S⟧.
+de	Ich habe es auf ⟦r/de:S⟧ gepostet.
+de	Tippe ⟦/hilfe:S⟧ für die Befehle.
+de	Kreuzen Sie ⟦wahr/falsch:C⟧ an.
+de	Der Name wird ⟦Tolstoi/Tolstoj:C⟧ geschrieben, je nach Ausgabe.
+de	Das ⟦TCP/IP-Protokoll:J⟧ ist alt.
+de	Wir haben einen ⟦A/B-Test:J⟧ gemacht.
+de	Das Spiel ⟦Bayern/Dortmund:J⟧ war ausverkauft.
+de	Jede ⟦Lehrerin/Schülerin:C⟧ muss sich anmelden.
+de	Kommen Sie ⟦Montag/Dienstag:C⟧, egal welcher Tag.
+de	Benzin kostet 1,85 ⟦€/Liter:P⟧.
+de	Der Wind wehte mit 25 ⟦m/s:P⟧.
+vi	⟦Ông/bà:C⟧ cần mang theo căn cước khi đến.
+vi	⟦Cô/chú:C⟧ ơi, cho cháu hỏi đường.
+vi	⟦Chị/em:C⟧ nhớ mang ô nhé.

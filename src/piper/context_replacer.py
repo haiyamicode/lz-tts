@@ -1,8 +1,8 @@
-"""Context-aware text replacement resolver.
+"""Context-aware text replacement rules (``data/replacements/rules.jsonl``).
 
-Uses ICU word segmentation + a lookup dict built at load time to find matching
-tokens, then either auto-replaces (always_replace) or sends a batch through a
-trained binary classifier.
+ICU word segmentation + a token lookup and regex pattern rules find the matches; a rule
+that always replaces applies as is, the others are decided in context by the semantic
+classifier's replacement facet (``piper.semantic_classifier``).
 
 Usage:
     from piper.context_replacer import get_replacer
@@ -14,25 +14,24 @@ Usage:
 
 import json
 import logging
-import os
 import re
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
-import torch
-import torch.nn as nn
-
-from .hf_cache import get_shared_hf_encoder, resolve_hf_tokenizer_path
 from .word_segmentation import icu_word_spans as _icu_word_spans
 
 _LOGGER = logging.getLogger(__name__)
 
-_DEFAULT_CONTEXT_MODEL = "distilbert/distilbert-base-multilingual-cased"
-_DEFAULT_CONTEXT_HIDDEN = 768
-_EMBED_DIM = 256
-_DROPOUT = 0.1
-_MAX_BERT_TOKENS = 128
+DEFAULT_RULES = Path(__file__).resolve().parents[2] / "data" / "replacements" / "rules.jsonl"
+
+
+def _same_language(rule_language: str, language: Optional[str]) -> bool:
+    """A rule applies when it names no language or the same base language ("vi-VN" ~ "vi")."""
+    if not rule_language or not language:
+        return True
+    return re.split(r"[-_]", rule_language)[0].lower() == re.split(r"[-_]", language)[0].lower()
 
 
 @dataclass
@@ -94,83 +93,6 @@ class _Match:
     text_idx: int = 0
 
 
-class ContextReplacerClassifier(nn.Module):
-    """Classifies a target span in context.
-
-    With one label it approves (1) or rejects (0) a text replacement; with more it
-    picks one of ``num_labels`` classes (number reading modes, ``piper.number_modes``).
-    """
-
-    def __init__(self, context_hidden_size: int = _DEFAULT_CONTEXT_HIDDEN, num_labels: int = 1):
-        super().__init__()
-        self.num_labels = num_labels
-
-        self.target_proj = nn.Sequential(
-            nn.Linear(context_hidden_size, _EMBED_DIM),
-            nn.LayerNorm(_EMBED_DIM),
-            nn.GELU(),
-            nn.Dropout(_DROPOUT),
-        )
-
-        self.context_proj = nn.Sequential(
-            nn.Linear(context_hidden_size, _EMBED_DIM),
-            nn.LayerNorm(_EMBED_DIM),
-            nn.GELU(),
-            nn.Dropout(_DROPOUT),
-        )
-
-        self.cross_attention = nn.MultiheadAttention(
-            embed_dim=_EMBED_DIM,
-            num_heads=4,
-            dropout=_DROPOUT,
-            batch_first=True,
-        )
-
-        self.classifier = nn.Sequential(
-            nn.Linear(_EMBED_DIM * 4, _EMBED_DIM),
-            nn.LayerNorm(_EMBED_DIM),
-            nn.GELU(),
-            nn.Dropout(_DROPOUT),
-            nn.Linear(_EMBED_DIM, _EMBED_DIM // 2),
-            nn.GELU(),
-            nn.Dropout(_DROPOUT),
-            nn.Linear(_EMBED_DIM // 2, num_labels),
-        )
-
-    def forward(
-        self,
-        context_hidden: torch.Tensor,
-        context_mask: torch.Tensor,
-        word_token_mask: torch.Tensor,
-    ) -> torch.Tensor:
-        context = self.context_proj(context_hidden)
-        target_raw = self._masked_mean(context_hidden, word_token_mask & context_mask)
-        target = self.target_proj(target_raw)
-
-        target_query = target.unsqueeze(1)
-        attended, _ = self.cross_attention(
-            target_query,
-            context,
-            context,
-            key_padding_mask=~context_mask,
-            need_weights=False,
-        )
-        attended = attended.squeeze(1)
-
-        features = torch.cat(
-            [target, attended, target * attended, target - attended],
-            dim=-1,
-        )
-        logits = self.classifier(features)
-        return logits.squeeze(-1) if self.num_labels == 1 else logits
-
-    @staticmethod
-    def _masked_mean(values: torch.Tensor, mask: torch.Tensor) -> torch.Tensor:
-        mask = mask.bool()
-        lengths = mask.sum(dim=1, keepdim=True).clamp(min=1)
-        return (values * mask.unsqueeze(-1)).sum(dim=1) / lengths
-
-
 def _segment_and_find_matches(
     text: str,
     text_idx: int,
@@ -188,7 +110,7 @@ def _segment_and_find_matches(
             sub_end = sub_start + len(sub_piece)
             entry = lookup.get(sub_piece.lower())
             if entry is not None:
-                if not (language and entry.language and entry.language != language):
+                if _same_language(entry.language, language):
                     matches.append(_Match(
                         start=sub_start,
                         end=sub_end,
@@ -216,7 +138,7 @@ def _find_pattern_matches(
     """Run regex pattern rules against text, return matches with computed replacements."""
     matches: List[_Match] = []
     for pr in pattern_rules:
-        if language and pr.language and pr.language != language:
+        if not _same_language(pr.language, language):
             continue
         for m in pr.pattern.finditer(text):
             replacement = pr.expand(m)
@@ -237,49 +159,20 @@ def _find_pattern_matches(
 
 
 class ContextReplacer:
-    """Resolves text replacements using ICU segmentation + trained classifier."""
+    """The replacement rules, matched in a text and resolved by the semantic classifier."""
 
-    def __init__(
-        self,
-        checkpoint_path: Path,
-        rules_path: Optional[Path] = None,
-        device: Optional[str] = None,
-        threshold: float = 0.5,
-    ):
-        self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
-        self.threshold = threshold
-        self._model: Optional[ContextReplacerClassifier] = None
-        self._bert = None
-        self._tokenizer = None
-        self._context_model_name = _DEFAULT_CONTEXT_MODEL
-
+    def __init__(self, rules_path: Path = DEFAULT_RULES, device: Optional[str] = None):
+        self.device = device
+        self._rules_path = rules_path
         self._lookup: Dict[str, _RuleEntry] = {}
         self._pattern_rules: List[_PatternRule] = []
-
-        self._checkpoint_path = checkpoint_path
-        self._rules_path = rules_path
         self._loaded = False
+        self._lock = threading.Lock()
 
-    def _load(self):
-        if self._loaded:
-            return
-
-        _LOGGER.info("Loading context replacer from %s", self._checkpoint_path)
-
-        ckpt = torch.load(self._checkpoint_path, map_location=self.device)
-        self._context_model_name = ckpt.get("context_model_name", _DEFAULT_CONTEXT_MODEL)
-        context_hidden_size = ckpt.get("context_hidden_size", _DEFAULT_CONTEXT_HIDDEN)
-
-        # Build lookup from checkpoint rules + rules file
-        ckpt_tokens = ckpt.get("rule_tokens", [])
-        ckpt_replacements = ckpt.get("rule_replacements", {})
-        for token in ckpt_tokens:
-            self._lookup[token.lower()] = _RuleEntry(
-                token=token,
-                replacement=ckpt_replacements.get(token, ""),
-            )
-
-        if self._rules_path and self._rules_path.exists():
+    def _load_rules(self) -> None:
+        with self._lock:
+            if self._loaded:
+                return
             with open(self._rules_path) as f:
                 for line in f:
                     line = line.strip()
@@ -289,203 +182,84 @@ class ContextReplacer:
                     if "pattern" in rule:
                         lang = rule.get("language", "")
                         base_lang = lang.split("-")[0] if lang else "en"
-                        raw_transforms = rule.get("transforms", {})
-                        resolved_transforms: Dict[int, Callable] = {}
-                        for group_str, fn_name in raw_transforms.items():
-                            group_idx = int(group_str)
+                        transforms: Dict[int, Callable] = {}
+                        for group_str, fn_name in rule.get("transforms", {}).items():
                             if fn_name == "num2words":
-                                resolved_transforms[group_idx] = _get_num2words(base_lang)
+                                transforms[int(group_str)] = _get_num2words(base_lang)
                         self._pattern_rules.append(_PatternRule(
                             pattern=re.compile(rule["pattern"]),
                             replacement_template=rule["replacement"],
                             language=lang,
                             always_replace=rule.get("always_replace", True),
-                            transforms=resolved_transforms,
+                            transforms=transforms,
                         ))
                     elif "token" in rule:
-                        key = rule["token"].lower()
-                        self._lookup[key] = _RuleEntry(
+                        self._lookup[rule["token"].lower()] = _RuleEntry(
                             token=rule["token"],
                             replacement=rule.get("replacement", ""),
                             language=rule.get("language", ""),
                             always_replace=rule.get("always_replace", False),
                         )
-
-        if not self._lookup and not self._pattern_rules:
-            _LOGGER.warning("No replacement rules loaded")
-
-        self._model = ContextReplacerClassifier(
-            context_hidden_size=context_hidden_size,
-        ).to(self.device)
-        self._model.load_state_dict(ckpt["model_state_dict"])
-        self._model.eval()
-
-        from transformers import AutoTokenizer
-
-        from .hf_cache import resolve_hf_tokenizer_path
-
-        tokenizer_path = resolve_hf_tokenizer_path(self._context_model_name)
-        local_files_only = any(
-            os.environ.get(name, "").lower() in {"1", "true", "yes", "on"}
-            for name in ("TRANSFORMERS_OFFLINE", "HF_HUB_OFFLINE")
-        )
-        self._tokenizer = AutoTokenizer.from_pretrained(
-            tokenizer_path,
-            local_files_only=True,
-            use_fast=True,
-        )
-        self._bert = get_shared_hf_encoder(
-            self._context_model_name,
-            device=self.device,
-            dtype=torch.float32,
-            local_files_only=local_files_only,
-        )
-
-        self._loaded = True
-        _LOGGER.info("Context replacer loaded (%d rules)", len(self._lookup))
+            self._loaded = True
+            _LOGGER.info("Context replacement rules loaded (%d tokens, %d patterns)", len(self._lookup), len(self._pattern_rules))
 
     def load(self) -> None:
-        self._load()
+        """Load the rules and the semantic classifier that decides the contextual ones."""
+        self._load_rules()
+        if any(not entry.always_replace for entry in self._lookup.values()) or any(
+            not rule.always_replace for rule in self._pattern_rules
+        ):
+            self._classifier().load()
 
-    def _predict_matches(
-        self,
-        texts: List[str],
-        matches: List[_Match],
-    ) -> List[bool]:
-        if not matches:
-            return []
+    def _classifier(self):
+        from .semantic_classifier import get_semantic_classifier
 
-        encoding = self._tokenizer(
-            texts,
-            padding="max_length",
-            truncation=True,
-            max_length=_MAX_BERT_TOKENS,
-            return_tensors="pt",
-            return_offsets_mapping=True,
-        )
-        input_ids = encoding["input_ids"].to(self.device)
-        attention_mask = encoding["attention_mask"].to(self.device).bool()
-        offset_mapping = encoding["offset_mapping"].tolist()
+        return get_semantic_classifier(device=self.device)
 
-        with torch.no_grad():
-            hidden = self._bert(input_ids=input_ids, attention_mask=attention_mask).last_hidden_state
-
-            batch_indices = torch.tensor(
-                [m.text_idx for m in matches],
-                dtype=torch.long,
-                device=self.device,
-            )
-            context_hidden = hidden.index_select(0, batch_indices)
-            context_mask = attention_mask.index_select(0, batch_indices)
-            word_token_mask = torch.zeros(
-                (len(matches), _MAX_BERT_TOKENS),
-                dtype=torch.bool,
-                device=self.device,
-            )
-
-            for i, m in enumerate(matches):
-                token_indices = [
-                    tok_idx
-                    for tok_idx, (start, end) in enumerate(offset_mapping[m.text_idx])
-                    if start < m.end and end > m.start
-                ]
-                word_token_mask[i, token_indices or [0]] = True
-
-            logits = self._model(context_hidden, context_mask, word_token_mask)
-            probs = torch.sigmoid(logits)
-            approved = (probs >= self.threshold).detach().cpu().tolist()
-
-        return [bool(a) for a in approved]
-
-    def _resolve_matches(self, texts: List[str], all_matches: List[_Match]) -> List[_Match]:
-        """Split into always_replace vs need_classify, run classifier batch, return approved."""
-        always = [m for m in all_matches if m.rule.always_replace]
-        classify = [m for m in all_matches if not m.rule.always_replace]
-
-        results = list(always)
-        if classify:
-            approved = self._predict_matches(texts, classify)
-            results.extend(m for m, ok in zip(classify, approved) if ok)
-
-        results.sort(key=lambda m: (m.text_idx, m.start))
-        return results
-
-    def _find_all_matches(self, text: str, text_idx: int, language: Optional[str] = None) -> List[_Match]:
-        matches = _segment_and_find_matches(text, text_idx, self._lookup, language)
-        matches.extend(_find_pattern_matches(text, text_idx, self._pattern_rules, language))
+    def find_matches(self, text: str, language: Optional[str] = None) -> List[_Match]:
+        """Every rule match in ``text`` (token rules by ICU word, then pattern rules), by start."""
+        self._load_rules()
+        matches = _segment_and_find_matches(text, 0, self._lookup, language)
+        matches.extend(_find_pattern_matches(text, 0, self._pattern_rules, language))
         matches.sort(key=lambda m: m.start)
         return matches
-
-    def resolve_all(self, text: str, language: Optional[str] = None) -> List[Tuple[str, int, int, str]]:
-        """Find and resolve all replaceable tokens in text."""
-        self._load()
-        matches = self._find_all_matches(text, 0, language)
-        approved = self._resolve_matches([text], matches)
-        return [(m.word, m.start, m.end, m.rule.replacement) for m in approved]
 
     def resolve_all_many(
         self, texts: List[str], language: Optional[str] = None,
     ) -> List[List[Tuple[str, int, int, str]]]:
-        """Resolve replacements for multiple texts with one BERT pass."""
-        self._load()
-        all_matches: List[_Match] = []
-        for text_idx, text in enumerate(texts):
-            all_matches.extend(self._find_all_matches(text, text_idx, language))
+        """The approved (word, start, end, replacement) of each text, one classifier batch."""
+        self._load_rules()
+        matches = [self.find_matches(text, language) for text in texts]
+        if not any(not m.rule.always_replace for item in matches for m in item):
+            return [[(text[m.start : m.end], m.start, m.end, m.rule.replacement) for m in item] for text, item in zip(texts, matches)]
+        analyses = self._classifier().analyze_many([(text, language) for text in texts], ["replacement"])
+        return [
+            [(text[start:end], start, end, replacement) for start, end, replacement in analysis.replacements]
+            for text, analysis in zip(texts, analyses)
+        ]
 
-        if not all_matches:
-            return [[] for _ in texts]
+    def resolve_all(self, text: str, language: Optional[str] = None) -> List[Tuple[str, int, int, str]]:
+        return self.resolve_all_many([text], language)[0]
 
-        approved = self._resolve_matches(texts, all_matches)
-        results: List[List[Tuple[str, int, int, str]]] = [[] for _ in texts]
-        for m in approved:
-            results[m.text_idx].append((m.word, m.start, m.end, m.rule.replacement))
+    def apply_replacements_many(self, texts: List[str], language: Optional[str] = None) -> List[str]:
+        """Apply the approved replacements to each text."""
+        results = []
+        for text, replacements in zip(texts, self.resolve_all_many(texts, language)):
+            for _word, start, end, replacement in sorted(replacements, key=lambda r: r[1], reverse=True):
+                text = text[:start] + replacement + text[end:]
+            results.append(text)
         return results
 
     def apply_replacements(self, text: str, language: Optional[str] = None) -> str:
-        """Apply approved replacements and return modified text."""
-        replacements = self.resolve_all(text, language=language)
-        if not replacements:
-            return text
-        result = text
-        for _token, start, end, replacement in reversed(replacements):
-            result = result[:start] + replacement + result[end:]
-        return result
-
-    def apply_replacements_many(self, texts: List[str], language: Optional[str] = None) -> List[str]:
-        """Apply approved replacements to multiple texts."""
-        all_replacements = self.resolve_all_many(texts, language=language)
-        results = []
-        for text, replacements in zip(texts, all_replacements):
-            if not replacements:
-                results.append(text)
-                continue
-            result = text
-            for _token, start, end, replacement in reversed(replacements):
-                result = result[:start] + replacement + result[end:]
-            results.append(result)
-        return results
+        return self.apply_replacements_many([text], language)[0]
 
 
 _replacer: Optional[ContextReplacer] = None
 
 
-def get_replacer(
-    checkpoint_path: Optional[Path] = None,
-    rules_path: Optional[Path] = None,
-    device: Optional[str] = None,
-    threshold: float = 0.5,
-) -> ContextReplacer:
+def get_replacer(rules_path: Optional[Path] = None, device: Optional[str] = None) -> ContextReplacer:
     """Get or create the global context replacer."""
     global _replacer
-
     if _replacer is None:
-        if checkpoint_path is None:
-            pkg_dir = Path(__file__).parent.parent.parent
-            checkpoint_path = pkg_dir / "data" / "replacements" / "best.pt"
-        if rules_path is None:
-            pkg_dir = Path(__file__).parent.parent.parent
-            rules_path = pkg_dir / "data" / "replacements" / "rules.jsonl"
-
-        _replacer = ContextReplacer(checkpoint_path, rules_path, device, threshold)
-
+        _replacer = ContextReplacer(rules_path or DEFAULT_RULES, device)
     return _replacer

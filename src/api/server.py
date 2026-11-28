@@ -348,9 +348,9 @@ class VoxCPMConfig(BaseModel):
     # True: one conditional DiT pass per step, no CFG, cfg_value ignored (what a model with CFG folded into its DiT,
     # Falcon v1.2, needs). False: the two-pass CFG solver. None: the model's config.json `guidance_folded`.
     guidance_folded: bool | None = None
-    # Spell every number out before VoxCPM reads it (it reads written digits
-    # unreliably), in the reading the data/number-modes classifier picks from
-    # its context. Languages without spoken rules keep their digits.
+    # The text front end before VoxCPM reads a text (text_norm.spoken.front_end): every number spelled out
+    # (it reads written digits unreliably), all-caps words cased and word slashes read, each the way the
+    # data/semantic-classifier picks from its context. Languages without spoken rules keep their digits.
     verbalize_numbers: bool = True
     max_num_batched_tokens: int = Field(default=8192, ge=1)
     max_num_seqs: int = Field(default=8, ge=1)
@@ -540,7 +540,7 @@ class LoadConfig(BaseModel):
     ``on-demand`` (a flex worker on one GPU): they start unloaded and load when a job needs one,
     unloading idle ones (least recently used first) so the loaded ones stay within
     ``budget_gb``; see ``src/api/residency.py``. ``speech`` is Sparrow + Seed-VC and ``aligner``
-    the CTC aligner + the number classifier (timestamps, number reading); both live in the
+    the CTC aligner + the semantic classifier (timestamps, the VoxCPM text front end); both live in the
     speech process, whose bare CUDA context (~0.3 GB) is all that stays: ``budget_gb`` is the
     VRAM beside it (~22 on a 24 GB card). Env ``LZAI_LOAD_MODE`` and ``LZAI_VRAM_BUDGET_GB``
     override the mode and the budget.
@@ -550,7 +550,7 @@ class LoadConfig(BaseModel):
     budget_gb: float | None = Field(default=None, gt=0)
     # Peak VRAM of each engine, GB, measured on the 3090 with the server config defaults: voxcpm
     # preallocates gpu_memory_utilization x the GPU (0.4 x 24 GB), transcribe 2.2 GB, speech
-    # 2.0 loaded (Sparrow 1.0 + Seed-VC 1.1) and aligner 1.2 (CTC 0.7 + numbers 0.6), plus room
+    # 2.0 loaded (Sparrow 1.0 + Seed-VC 1.1) and aligner 1.2 (CTC 0.7 + semantic classifier 0.6), plus room
     # to run. An engine left out uses the whole budget less the pinned engines: media (ComfyUI
     # keeps models cached in whatever is free, 20.4 GB measured), so it shares the GPU only with
     # pinned engines.
@@ -1092,7 +1092,7 @@ _engine_load_states: dict[str, _EngineLoadState] = {
 }
 
 # On-demand residency groups: Sparrow and Seed-VC load and unload together as "speech"; every
-# other engine is its own group (the aligner state covers the CTC aligner + number classifier).
+# other engine is its own group (the aligner state covers the CTC aligner + semantic classifier).
 _RESIDENCY_GROUPS = {"pipertts": "speech", "seed_vc": "speech"}
 
 
@@ -1597,7 +1597,7 @@ def _worker_settings_data() -> dict[str, Any]:
 
 
 def _ensure_speech_worker() -> WorkerProcessClient:
-    """The one GPU process hosting Sparrow, Seed-VC, the CTC aligner and the number classifier."""
+    """The one GPU process hosting Sparrow, Seed-VC, the CTC aligner and the semantic classifier."""
     global _speech_worker
     if _speech_worker is None:
         _speech_worker = WorkerProcessClient(
@@ -1626,8 +1626,8 @@ def _aligner_client() -> EngineClient:
     return EngineClient(_ensure_speech_worker(), "ctc")
 
 
-def _number_modes_client() -> EngineClient:
-    return EngineClient(_ensure_speech_worker(), "numbers")
+def _semantic_client() -> EngineClient:
+    return EngineClient(_ensure_speech_worker(), "semantic")
 
 
 def _ensure_transcribe_worker() -> WorkerProcessClient:
@@ -2030,7 +2030,7 @@ def _preload_piper_text_models() -> None:
         replacer.load()
         _LOGGER.info("Loaded context replacer")
     except FileNotFoundError:
-        _LOGGER.info("Context replacer checkpoint not found, skipping")
+        _LOGGER.info("Context replacement rules or semantic classifier not found, skipping")
     except Exception:
         _LOGGER.debug("Context replacer not available", exc_info=True)
 
@@ -3272,7 +3272,7 @@ def _prepare_voxcpm_ipa_text(
         "".join(marked_parts), forced_language, fallback_language
     )
     if verbalize_numbers:
-        marked_text = _verbalize_voxcpm_numbers([marked_text], [detected_language])[0]
+        marked_text = _verbalize_voxcpm_text([marked_text], [detected_language])[0]
     located_replacements: list[tuple[int, str, PronunciationOperation]] = []
     for marker, operation in replacements:
         if marked_text.count(marker) != 1:
@@ -4484,7 +4484,7 @@ def _prepare_voxcpm_input(
     language: str | None,
     fallback_language: str | None = None,
 ) -> tuple[str, str]:
-    # Numbers were spelled out before chunking (_verbalize_voxcpm_numbers).
+    # Numbers were spelled out before chunking (_verbalize_voxcpm_text).
     text = _voxcpm_speakable_paren_groups(text)
     if language is not None:
         return text, language
@@ -4530,37 +4530,43 @@ def _voxcpm_language_runs(text: str, fallback_language: str | None = None) -> li
 
 
 _DIGIT_RE = re.compile(r"\d")
+_LETTERS_RE = re.compile(r"[^\W\d_]{2,}")
 
 
-def _verbalize_voxcpm_numbers(
+def _needs_front_end(text: str) -> bool:
+    """A number, an all-caps word or a slash: something the semantic classifier decides."""
+    return bool(_DIGIT_RE.search(text)) or "/" in text or any(w.isupper() for w in _LETTERS_RE.findall(text))
+
+
+def _verbalize_voxcpm_text(
     texts: list[str],
     languages: list[str | None],
     fallback_language: str | None = None,
 ) -> list[str]:
-    """Spell out every number in the reading its context picks (blocking).
+    """The text front end for VoxCPM (blocking): numbers, all-caps words and slashes read in context.
 
-    VoxCPM reads written digits unreliably (Falcon v1.2 read 56% of number
-    texts right as digits, 98% as words). The classifier picks cardinal, year,
-    ordinal or digit by digit for each number from the whole text, and the
-    language's spoken rules read it: "in 1982" is "in nineteen eighty-two",
-    "1982 apples" "one thousand, nine hundred and eighty-two apples". Whole
-    texts go in before chunking, so the chunk budget counts the words. Without
-    an explicit language each language run is read in its own language.
+    VoxCPM reads written digits unreliably (Falcon v1.2 read 56% of number texts right as digits,
+    98% as words), "WAR AND PEACE" as "War and PAC" and every slash as "slash". The semantic
+    classifier decides each from the whole text: cardinal, year, ordinal or digit by digit for a
+    number ("in 1982" is "in nineteen eighty-two", "1982 apples" "one thousand, nine hundred and
+    eighty-two apples"), lower, Title or CAPS for an all-caps word, a pause, a join, "per" or the
+    slash itself for a slash. Whole texts go in before chunking, so the chunk budget counts the
+    words. Without an explicit language each language run is read in its own language.
     """
     if not (_engine_enabled("voxcpm") and _server_config.voxcpm.verbalize_numbers):
         return list(texts)
     runs = [
         (index, run_text, run_language)
         for index, (text, language) in enumerate(zip(texts, languages, strict=True))
-        if _DIGIT_RE.search(text)
+        if _needs_front_end(text)
         for run_text, run_language in (
             [(text, language)] if language else _voxcpm_language_runs(text, fallback_language)
         )
     ]
     if not runs:
         return list(texts)
-    _wait_for_engine_ready("aligner")  # on demand, the caller holds it (_verbalize_numbers)
-    response = _number_modes_client().call(
+    _wait_for_engine_ready("aligner")  # on demand, the caller holds it (_verbalize_text)
+    response = _semantic_client().call(
         "verbalize", {"items": [[run_text, run_language] for _, run_text, run_language in runs]}
     )
     spoken: dict[int, str] = {}
@@ -4569,20 +4575,20 @@ def _verbalize_voxcpm_numbers(
     return [spoken.get(index, text) for index, text in enumerate(texts)]
 
 
-async def _verbalize_numbers(
+async def _verbalize_text(
     texts: list[str],
     languages: list[str | None],
     fallback_language: str | None = None,
 ) -> list[str]:
-    """``_verbalize_voxcpm_numbers`` off the event loop, loading the aligner (its classifier) first."""
+    """``_verbalize_voxcpm_text`` off the event loop, loading the aligner (its classifier) first."""
     if not (
         _engine_enabled("voxcpm")
         and _server_config.voxcpm.verbalize_numbers
-        and any(_DIGIT_RE.search(text) for text in texts)
+        and any(_needs_front_end(text) for text in texts)
     ):
         return list(texts)
     await _await_engine_ready("aligner")
-    return await asyncio.to_thread(_verbalize_voxcpm_numbers, texts, languages, fallback_language)
+    return await asyncio.to_thread(_verbalize_voxcpm_text, texts, languages, fallback_language)
 
 
 def _prepare_voxcpm_text(
@@ -4794,7 +4800,7 @@ async def synthesize_voxcpm_batch(
         raise HTTPException(status_code=400, detail="VoxCPM languages length must match texts length")
 
     fallback_language = _configured_voice_language(request.voice_id, request.language)
-    spoken_texts = await _verbalize_numbers(texts, languages, fallback_language)
+    spoken_texts = await _verbalize_text(texts, languages, fallback_language)
     chunk_texts, chunk_counts = _chunk_voxcpm_texts(spoken_texts)
     chunk_languages = expand_chunks(languages, chunk_counts) or []
     chunk_seeds = expand_chunks(request.seeds, chunk_counts)
@@ -5034,7 +5040,7 @@ async def synthesize_voice_designs(
         request.seed if request.seed is not None else secrets.randbelow(_VOICE_DESIGN_SEED_LIMIT)
         for _, request, _, _ in valid
     ]
-    spoken_texts = await _verbalize_numbers(
+    spoken_texts = await _verbalize_text(
         [request.text.strip() for _, request, _, _ in valid],
         [request.language for _, request, _, _ in valid],
     )
@@ -5686,7 +5692,7 @@ async def _timed_words(
     if not text.strip():
         return []
     # The aligner can't read digits: align the words the numbers were spoken as.
-    spoken = (await _verbalize_numbers([text], [read_language], _configured_voice_language(voice_id, language)))[0]
+    spoken = (await _verbalize_text([text], [read_language], _configured_voice_language(voice_id, language)))[0]
     words = await _align_words(spoken, audio, sample_rate, language, forced_language)
     if spoken != text:
         words = _source_word_timestamps(text, spoken, words)
@@ -5830,13 +5836,13 @@ async def _load_seed_vc_engine() -> None:
 
 
 async def _load_aligner_engine() -> None:
-    """The CTC aligner, and the number classifier when VoxCPM reads numbers, in the speech process."""
+    """The CTC aligner, and the semantic classifier when VoxCPM has its text front end, in the speech process."""
     config = _server_config.aligner
     with _logged_startup_step("ctc_aligner", model=config.model, device=config.device, dtype=config.dtype):
         await _load_speech_engine("aligner", _aligner_client())
     if _engine_enabled("voxcpm") and _server_config.voxcpm.verbalize_numbers:
-        with _logged_startup_step("number_modes", device=_server_config.pipertts.text_preprocessor_device):
-            await _load_speech_engine("aligner", _number_modes_client())
+        with _logged_startup_step("semantic_classifier", device=_server_config.pipertts.text_preprocessor_device):
+            await _load_speech_engine("aligner", _semantic_client())
 
 
 _ENGINE_LOADERS: dict[str, Callable[[], Awaitable[None]]] = {
@@ -5907,7 +5913,7 @@ async def _residency_load(group: str) -> None:
 
 
 # What unloads each group in the speech process (EngineClient engine names); the process stays.
-_SPEECH_PROCESS_GROUPS = {"speech": ("sparrow", "seed_vc"), "aligner": ("ctc", "numbers")}
+_SPEECH_PROCESS_GROUPS = {"speech": ("sparrow", "seed_vc"), "aligner": ("ctc", "semantic")}
 
 
 async def _residency_unload(group: str) -> None:

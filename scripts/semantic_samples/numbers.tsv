@@ -1,4 +1,4 @@
-# Hand-written training samples for the number mode classifier (piper.number_modes).
+# Hand-written training samples for the number facet of the semantic classifier (piper.semantic_classifier).
 # One sample per line: <language>\t<text>. Every digit run inside ⟦...:X⟧ gets label X:
 #   C cardinal (1982 apples), Y year (in 1982), O ordinal (May 3, der 3. Platz),
 #   D digit by digit (PIN 4821, phone numbers, codes, IDs).

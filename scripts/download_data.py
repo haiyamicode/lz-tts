@@ -129,8 +129,9 @@ _EXCLUDE_PREFIXES = (
 
 
 def _is_excluded(rel: str) -> bool:
-    # Retired model; older uploads may still sit in the bucket.
-    if rel.startswith("acestep-xl-turbo/"):
+    # Retired models; older uploads (and older images that still read them) stay in the bucket.
+    # number-modes and replacements/best.pt are folded into semantic-classifier.
+    if rel.startswith(("acestep-xl-turbo/", "number-modes/")) or rel == "replacements/best.pt":
         return True
     # HF cache blobs/ duplicate snapshots/ (see upload_data.py).
     return "/hf_cache/" in f"/{rel}" and "/blobs/" in f"/{rel}"

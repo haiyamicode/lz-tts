@@ -209,7 +209,8 @@ _CURRENCY_RE = re.compile(
     rf"(?P<suffix_number>{_NUMERIC_TOKEN})"
     rf"(?:\s+(?P<suffix_magnitude>{_CURRENCY_MAGNITUDE_TOKEN}))?"
     rf"\s*(?P<suffix>{_CURRENCY_TOKEN})"
-    rf"){_TOKEN_RIGHT_BOUNDARY}",
+    # A slash before a word is a rate ($5/month, 9 Euro/Tag), read by the slash facet.
+    rf")(?:{_TOKEN_RIGHT_BOUNDARY}|(?=/[^\W\d_]))",
     re.IGNORECASE,
 )
 _PERCENT_RE = re.compile(

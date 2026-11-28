@@ -59,6 +59,7 @@ SERVING_FILES = {
     "nsfw-detection/marqo-nsfw-image-detection-384/model.safetensors",
     "replacements/best.pt",
     "replacements/rules.jsonl",
+    "semantic-classifier/best.pt",
     "runtime-wheels/ctc_forced_aligner-0.3.0-cp310-cp310-linux_x86_64.whl",
     "runtime-wheels/epitran-1.35.2-py3-none-any.whl",
     "runtime-wheels/flash_attn-2.8.3.post1-cp310-cp310-linux_x86_64.whl",

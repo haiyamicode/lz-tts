@@ -54,7 +54,7 @@ class SpokenLocale:
     rate_template: str
     rate_denominator_words: Mapping[str, str]
     rate_denominator_aliases: Mapping[str, str]
-    # Readings for the number modes (src/piper/number_modes.py); None reads
+    # Readings for the number modes (the semantic classifier's number facet, src/piper/semantic_classifier.py); None reads
     # that mode as a cardinal.
     year_words: NumberWords | None = None
     ordinal_words: ContextNumberWords | None = None
