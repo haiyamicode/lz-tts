@@ -106,16 +106,35 @@ _COMMON_MEASUREMENT_UNIT_ALIASES = {
     "mm": "mm",
     "kg": "kg",
     "g": "g",
+    "mg": "mg",
+    "m²": "m²",
+    "cm²": "cm²",
+    "km²": "km²",
+    "m³": "m³",
+    "cm³": "cm³",
+    "ha": "ha",
+    "l": "l",
+    "ℓ": "l",
+    "ml": "ml",
+    "mah": "mah",
+    "kwh": "kwh",
+    "ghz": "ghz",
+    "mhz": "mhz",
 }
+# Only as written: 5 W but not "5 w", 16 GB but not "16 gb"; m2 but not the M2 chip.
 _CASE_SENSITIVE_MEASUREMENT_UNIT_ALIASES = {
-    "mAh": "mah",
     "W": "w",
     "kW": "kw",
     "GB": "gb",
     "MB": "mb",
-    "GHz": "ghz",
+    "TB": "tb",
     "MP": "mp",
     "°C": "°c",
+    "m2": "m²",
+    "cm2": "cm²",
+    "km2": "km²",
+    "m3": "m³",
+    "cm3": "cm³",
 }
 _CASE_SENSITIVE_MEASUREMENT_UNIT_CASEFOLDS = frozenset(
     alias.casefold() for alias in _CASE_SENSITIVE_MEASUREMENT_UNIT_ALIASES
@@ -228,6 +247,22 @@ _UNIT_RE = re.compile(
 _NUMBER_RE = re.compile(
     rf"{_TOKEN_LEFT_BOUNDARY}{_NUMERIC_TOKEN}{_TOKEN_RIGHT_BOUNDARY}"
 )
+# A unit symbol with no number (giá theo kg, price per kg, kg/cm2): only symbols nothing else
+# is written as; single letters, all-caps (MB Bank, the M2 chip) and "mm" (a hum) stay.
+_BARE_UNIT_RE = re.compile(
+    rf"(?:(?<![\w/])|(?<=\w/)|(?<=[{_CJK_SCRIPT}]))"
+    r"(?P<unit>kWh|kwh|mAh|GHz|ghz|MHz|mhz|°C|cm²|km²|cm³|cm2|km2|cm3|m²|m³|m2|m3|Kg|kg|Km|km|cm|mg|mL|ml)"
+    rf"(?:{_TOKEN_RIGHT_BOUNDARY}|{_SLASH_WORD_AHEAD})"
+)
+# Words after which a bare unit means one of it: "per kg", "by the kg", "/kg".
+_ONE_UNIT_BEFORE = {
+    "en": ("per", "a", "an", "each", "every", "the"),
+    "de": ("pro", "je", "ein", "eine", "die"),
+    "es": ("por", "el", "un", "una", "cada"),
+    "fr": ("par", "le", "la", "un", "une", "chaque", "au"),
+    "it": ("al", "per", "il", "un", "una", "ogni"),
+    "pt": ("por", "o", "um", "uma", "cada", "ao"),
+}
 
 _OPAQUE_SPAN_RE = re.compile(
     r"https?://\S+"
@@ -517,13 +552,27 @@ def _unit_words(raw: str, unit_key: str, language: str) -> str:
 
 
 def unit_word(token: str, language: str) -> str | None:
-    """A unit abbreviation read as one of it (the kg of "per kg": kilogram), else None."""
+    """A unit abbreviation read as one of it (the kg of "per kg": kilogram; the h of km/h: hour), else None."""
     if language not in _UNIT_WORDS:
         return None
     unit_key = _canonical_measurement_unit(token, language)
+    if unit_key is not None and unit_key in _UNIT_WORDS[language]:
+        return _UNIT_SINGULAR_WORDS.get(language, {}).get(unit_key, _UNIT_WORDS[language][unit_key])
+    denominator = _COMMON_RATE_DENOMINATOR_ALIASES.get(token) or _RATE_DENOMINATOR_ALIASES[language].get(token)
+    return _RATE_DENOMINATOR_WORDS[language].get(denominator) if denominator else None
+
+
+def _bare_unit_words(match: re.Match[str], language: str) -> str:
+    unit_key = _canonical_measurement_unit(match.group("unit"), language)
     if unit_key is None or unit_key not in _UNIT_WORDS[language]:
-        return None
-    return _UNIT_SINGULAR_WORDS.get(language, {}).get(unit_key, _UNIT_WORDS[language][unit_key])
+        return match.group(0)
+    before = match.string[: match.start()]
+    previous = re.search(r"(\w+)\s*$", before)
+    if before.endswith("/") or (
+        previous is not None and previous.group(1).casefold() in _ONE_UNIT_BEFORE.get(language, ())
+    ):
+        return unit_word(match.group("unit"), language) or match.group(0)
+    return _UNIT_WORDS[language][unit_key]
 
 
 def _unit_quantity_words(raw: str, unit_key: str, language: str) -> str:
@@ -1024,6 +1073,10 @@ def verbalize_spoken_text(
             _unit_match_words(match, base),
             protected,
         ),
+        normalized,
+    )
+    normalized = _BARE_UNIT_RE.sub(
+        lambda match: _bare_unit_words(match, base),
         normalized,
     )
     if number_modes is not None:

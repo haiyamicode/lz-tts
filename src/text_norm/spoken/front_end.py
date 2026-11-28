@@ -18,6 +18,7 @@ is not touched).
 from __future__ import annotations
 
 import re
+from bisect import bisect_left
 from typing import Any, Optional, Sequence
 
 from .engine import unit_word, verbalize_spoken_text
@@ -47,50 +48,81 @@ def _lower(word: str, language: str) -> str:
     return word.lower()
 
 
-_UNIT_AFTER_SLASH = re.compile(r"°?[^\W\d_]+")
-_ANCHOR = 8  # characters that must agree to resync after a rewritten stretch
-_SOURCE_REACH = 256  # how far a rewritten stretch of the source may run
-_TARGET_REACH = 2048  # how far its rewrite may run (a long digit string read digit by digit)
+_UNIT_AFTER_SLASH = re.compile(r"°?[^\W\d_]\w*")
+_TOKEN = re.compile(r"\w+|\s+|[^\w\s]")
+_ANCHOR_CHARS = 4  # an anchor holds a word and at least this many characters
+_SOURCE_REACH = 128  # how many source tokens a rewritten stretch may run
+_TARGET_REACH = 1024  # how many tokens its rewrite may run (a long digit string read digit by digit)
 
 
-def _resync(source: str, target: str, i: int, j: int) -> Optional[tuple[int, int]]:
-    """The first place after a rewrite where ``source`` and ``target`` run together again.
+def _resync(
+    source: list[str], target: list[str], where: dict[str, list[int]], i: int, j: int
+) -> Optional[tuple[int, int]]:
+    """The first token where ``source`` and ``target`` run together again after a rewrite.
 
-    Rewrites are local (a number, a unit), so the earliest source position whose next
-    ``_ANCHOR`` characters reappear soon after in the target is where the texts agree again.
+    Rewrites replace whole tokens (a number, a unit), so the earliest source token whose next
+    tokens (a word, ``_ANCHOR_CHARS`` characters) reappear soon after in the target is where the
+    texts agree again; whole tokens keep the "m" of "m2" off the "m" of its rewrite "mét".
     """
     for a in range(i, min(len(source), i + _SOURCE_REACH)):
-        key = source[a : a + _ANCHOR]
-        if len(key) < _ANCHOR:  # the source's tail: it must end the target
-            start = len(target) - len(key)
-            if start >= j and target.endswith(key):
-                return a, start
+        k, chars, word = a, 0, False
+        while k < len(source) and (chars < _ANCHOR_CHARS or not word):
+            chars += len(source[k])
+            word = word or _is_word(source[k])
+            k += 1
+        key = source[a:k]
+        if k == len(source):  # the source's tail: it must end the target
+            b = len(target) - len(key)
+            if b >= j and target[b:] == key:
+                return a, b
             continue
-        b = target.find(key, j, j + _TARGET_REACH + _ANCHOR)
-        if b >= 0:
-            return a, b
+        w = next(n for n, token in enumerate(key) if _is_word(token))  # look it up by its word
+        positions = where.get(key[w], [])
+        for n in range(bisect_left(positions, j + w), len(positions)):
+            b = positions[n] - w
+            if b >= j + _TARGET_REACH:
+                break
+            if target[b : b + len(key)] == key:
+                return a, b
     return None
+
+
+def _is_word(token: str) -> bool:
+    return bool(re.match(r"\w", token))
 
 
 def _char_map(source: str, target: str) -> list[Optional[int]]:
     """For each character of ``source``, its position in ``target`` when it survived unchanged.
 
-    ``target`` is ``source`` with local rewrites; a linear walk (difflib is quadratic on long,
-    repetitive texts) maps the characters both share in order.
+    ``target`` is ``source`` with local rewrites; a linear walk over tokens (difflib is
+    quadratic on long, repetitive texts) maps the tokens both share in order.
     """
     if source == target:
         return list(range(len(source)))
+    src = [(m.start(), m.group()) for m in _TOKEN.finditer(source)]
+    tgt = [(m.start(), m.group()) for m in _TOKEN.finditer(target)]
+    src_tokens, tgt_tokens = [t for _, t in src], [t for _, t in tgt]
+    where: dict[str, list[int]] = {}
+    for b, token in enumerate(tgt_tokens):
+        where.setdefault(token, []).append(b)
     mapping: list[Optional[int]] = [None] * len(source)
     i = j = 0
-    while i < len(source) and j < len(target):
-        if source[i] == target[j]:
-            mapping[i] = j
+    while i < len(src) and j < len(tgt):
+        if src_tokens[i] == tgt_tokens[j]:
+            for offset in range(len(src_tokens[i])):
+                mapping[src[i][0] + offset] = tgt[j][0] + offset
             i += 1
             j += 1
             continue
-        found = _resync(source, target, i, j)
+        found = _resync(src_tokens, tgt_tokens, where, i, j)
         if found is None:
             break
+        # Rewrites never write a slash: one left between two of them (3 kg/cm2) is the same one.
+        slashes = [k for k in range(i, found[0]) if src_tokens[k] == "/"]
+        kept = [k for k in range(j, found[1]) if tgt_tokens[k] == "/"]
+        if len(slashes) == len(kept):
+            for a, b in zip(slashes, kept):
+                mapping[src[a][0]] = tgt[b][0]
         i, j = found
     return mapping
 

@@ -331,9 +331,10 @@ class TestTextNorm(unittest.TestCase):
         )
 
     def test_spoken_normalization_requires_standard_unit_symbol_case(self):
+        # Ambiguous lower case (w, mb, °c) and the M2 chip stay; ghz, mah mean nothing else.
         self.assertEqual(
-            normalize_spoken_text("5w, 2mb, 3ghz, 4mah, 20°c", "en-US"),
-            "5w, 2mb, 3ghz, 4mah, 20°c",
+            normalize_spoken_text("5w, 2mb, 3ghz, 4mah, 20°c, the 13 M2", "en-US"),
+            "5w, 2mb, three gigahertz, four milliamp hours, 20°c, the 13 M2",
         )
         self.assertEqual(
             normalize_spoken_text("5W, 2MB, 3GHz, 4mAh, 20°C", "en-US"),
@@ -480,7 +481,7 @@ class TestTextNorm(unittest.TestCase):
                 "vi-VN",
             ),
             (
-                "Chào anh/chị, giá ba mươi nghìn đồng/kg, "
+                "Chào anh/chị, giá ba mươi nghìn đồng/ki lô gam, "
                 "lãi suất năm phần trăm/năm."
             ),
         )

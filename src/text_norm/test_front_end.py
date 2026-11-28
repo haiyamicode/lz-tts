@@ -40,6 +40,14 @@ def test_rewrite_only_touches_what_the_number_reader_kept():
     assert "kilometers per hour" in out and out.count(" per ") == 2 and "/" not in out
 
 
+def test_rewrite_finds_a_slash_between_two_rewrites():
+    # The slash of kg/cm2 sits between two rewritten units; m2's "m" must not land on "mét".
+    text = "Áp lực 3 kg/cm2, giá 40 triệu/m2."
+    reader = verbalize_spoken_text(text, "vi", lambda _text, spans: ["cardinal"] * len(spans))
+    out = _rewrite(reader, text, "vi", [], _spans(slash_spans, text, "per", "per"))
+    assert out == "Áp lực ba ki lô gam một xen ti mét vuông, giá bốn mươi triệu một mét vuông."
+
+
 @pytest.mark.skipif(not DEFAULT_CHECKPOINT.exists(), reason="No trained semantic classifier")
 @pytest.mark.parametrize(
     "language, text, spoken",
@@ -54,6 +62,11 @@ def test_rewrite_only_touches_what_the_number_reader_kept():
         ("vi", "Chào anh/chị, giá 30.000 đồng/kg, lãi suất 5%/năm.",
          "Chào anh, chị, giá ba mươi nghìn đồng một ki lô gam, lãi suất năm phần trăm một năm."),
         ("vi", "Gói 4 GB/tháng.", "Gói bốn ghi ga bai một tháng."),
+        ("vi", "Giá tính theo kg, điện 3.000 đồng/kWh.", "Giá tính theo ki lô gam, điện ba nghìn đồng một ki lô oát giờ."),
+        ("vi", "Nhà 50 m², giá 40 triệu/m2.", "Nhà năm mươi mét vuông, giá bốn mươi triệu một mét vuông."),
+        ("en", "Weights are in kg, sold by the kg.", "Weights are in kilograms, sold by the kilogram."),
+        ("de", "1 kWh kostet 30 Cent/kWh.", "eine Kilowattstunde kostet dreißig Cent pro Kilowattstunde."),
+        ("es", "Una finca de 1 ha y 500 ml de agua.", "Una finca de una hectárea y quinientos mililitros de agua."),
     ],
 )
 def test_front_end_in_context(language, text, spoken):
