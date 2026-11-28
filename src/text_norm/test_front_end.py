@@ -22,7 +22,7 @@ def _spans(finder, text, *labels):
         ("tr", "IŞIK geldi.", ("title",), (), "Işık geldi."),
         ("en", "Ask him/her first.", (), ("comma",), "Ask him, her first."),
         ("en", "We loved AC/DC.", ("caps", "caps"), ("join",), "We loved AC DC."),
-        ("vi", "Giá 20 nghìn/kg.", (), ("per",), "Giá 20 nghìn mỗi kg."),
+        ("vi", "Giá 20 nghìn/kg.", (), ("per",), "Giá 20 nghìn một ki lô gam."),
         ("en", "Run /usr/bin/env now.", (), ("slash",), "Run /usr/bin/env now."),
         # No per word for the language: the slash stays.
         ("ja", "1回/日", (), ("per",), "1回/日"),
@@ -50,6 +50,10 @@ def test_rewrite_only_touches_what_the_number_reader_kept():
         ("en", "The gym costs $30/week after the trial.", "The gym costs thirty dollars per week after the trial."),
         ("en", "Open the settings in ~/.config/mpv first.", "Open the settings in ~/.config/mpv first."),
         ("de", "Das Fahrrad kostet 9 Euro/Tag.", "Das Fahrrad kostet neun Euro pro Tag."),
+        ("en", "Apples cost $3/kg here.", "Apples cost three dollars per kilogram here."),
+        ("vi", "Chào anh/chị, giá 30.000 đồng/kg, lãi suất 5%/năm.",
+         "Chào anh, chị, giá ba mươi nghìn đồng một ki lô gam, lãi suất năm phần trăm một năm."),
+        ("vi", "Gói 4 GB/tháng.", "Gói bốn ghi ga bai một tháng."),
     ],
 )
 def test_front_end_in_context(language, text, spoken):

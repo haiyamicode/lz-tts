@@ -98,5 +98,7 @@ def test_classifier_picks_the_reading_from_context():
         ("de", "Er wurde 1949 geboren.", "Er wurde neunzehnhundertneunundvierzig geboren."),
         ("zh", "他1949年出生。", "他一九四九年出生。"),
     )
-    spoken = verbalize_in_context([(text, language) for language, text, _ in cases], get_semantic_classifier(device="cpu"))
+    spoken = verbalize_in_context(
+        [(text, language) for language, text, _ in cases], get_semantic_classifier(device="cpu"), facets=("number",)
+    )
     assert spoken == [expected for _, _, expected in cases]

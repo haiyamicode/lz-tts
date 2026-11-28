@@ -213,14 +213,16 @@ _CURRENCY_RE = re.compile(
     rf")(?:{_TOKEN_RIGHT_BOUNDARY}|(?=/[^\W\d_]))",
     re.IGNORECASE,
 )
+# 5%/năm, 4 GB/tháng: the percent or unit is read, the slash left to the slash facet.
+_SLASH_WORD_AHEAD = r"(?=/[^\W\d_])"
 _PERCENT_RE = re.compile(
     rf"{_TOKEN_LEFT_BOUNDARY}(?P<number>{_NUMERIC_TOKEN})\s*%"
-    rf"{_TOKEN_RIGHT_BOUNDARY}"
+    rf"(?:{_TOKEN_RIGHT_BOUNDARY}|{_SLASH_WORD_AHEAD})"
 )
 _UNIT_RE = re.compile(
     rf"{_TOKEN_LEFT_BOUNDARY}(?P<number>{_NUMERIC_TOKEN})\s*"
     rf"(?P<unit>{_MEASUREMENT_UNIT_TOKEN})"
-    rf"{_TOKEN_RIGHT_BOUNDARY}",
+    rf"(?:{_TOKEN_RIGHT_BOUNDARY}|{_SLASH_WORD_AHEAD})",
     re.IGNORECASE,
 )
 _NUMBER_RE = re.compile(
@@ -512,6 +514,16 @@ def _unit_words(raw: str, unit_key: str, language: str) -> str:
         unit,
         language,
     )
+
+
+def unit_word(token: str, language: str) -> str | None:
+    """A unit abbreviation read as one of it (the kg of "per kg": kilogram), else None."""
+    if language not in _UNIT_WORDS:
+        return None
+    unit_key = _canonical_measurement_unit(token, language)
+    if unit_key is None or unit_key not in _UNIT_WORDS[language]:
+        return None
+    return _UNIT_SINGULAR_WORDS.get(language, {}).get(unit_key, _UNIT_WORDS[language][unit_key])
 
 
 def _unit_quantity_words(raw: str, unit_key: str, language: str) -> str:
@@ -1026,4 +1038,4 @@ def verbalize_spoken_text(
     return _restore_spans(normalized, protected)
 
 
-__all__ = ["NUMBER_MODES", "NumberModes", "verbalize_spoken_text"]
+__all__ = ["NUMBER_MODES", "NumberModes", "unit_word", "verbalize_spoken_text"]

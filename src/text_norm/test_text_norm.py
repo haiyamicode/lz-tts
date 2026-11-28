@@ -480,8 +480,8 @@ class TestTextNorm(unittest.TestCase):
                 "vi-VN",
             ),
             (
-                "Chào anh/chị, giá ba mươi nghìn đồng một ki lô gam, "
-                "lãi suất năm phần trăm một năm."
+                "Chào anh/chị, giá ba mươi nghìn đồng/kg, "
+                "lãi suất năm phần trăm/năm."
             ),
         )
         self.assertEqual(

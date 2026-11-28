@@ -8,7 +8,7 @@ its all-caps words lower-cased); only the head trains, on every facet at once, a
 are averaged over the second half of training. Number lines also train as copies with resampled
 numbers, so the frame decides the mode. 5-fold cross-validation (stratified by facet and language,
 each line held out once, a number line without its copies) scores that procedure per facet; the
-heads then retrain on every line. Three heads (different seeds) average their probabilities.
+heads then retrain on every line. Seven heads (different seeds) average their probabilities.
 
 Usage:
     uv run python scripts/train_semantic_classifier.py --device cuda:0
@@ -451,7 +451,7 @@ def main():
     parser.add_argument("--epochs", type=int, default=40)
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--folds", type=int, default=5)
-    parser.add_argument("--heads", type=int, default=3, help="Heads trained on different seeds, probabilities averaged")
+    parser.add_argument("--heads", type=int, default=7, help="Heads trained on different seeds, probabilities averaged")
     parser.add_argument("--variants", type=int, default=4, help="Resampled copies of each number line")
     parser.add_argument("--device", default="cpu")
     parser.add_argument("--seed", type=int, default=42)

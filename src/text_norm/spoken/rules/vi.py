@@ -27,16 +27,6 @@ _CLOCK_RE = re.compile(
     r"(?P<minute>[0-5]\d)(?![\w/])",
     re.IGNORECASE,
 )
-_CURRENCY_PER_KG_RE = re.compile(
-    rf"(?<!\w)(?P<number>{_NUMERIC_TOKEN})\s*"
-    r"(?P<currency>VND|₫|[Đđ]|đồng)\s*/\s*kg(?!\w)",
-    re.IGNORECASE,
-)
-_PERCENT_PER_YEAR_RE = re.compile(
-    rf"(?<![\w/])(?P<number>{_NUMERIC_TOKEN})\s*%\s*/\s*năm"
-    r"(?![\w/])",
-    re.IGNORECASE,
-)
 
 
 def _legal_document_words(
@@ -69,20 +59,6 @@ def _date_words(match: re.Match[str], context: RuleContext) -> str:
     )
 
 
-def _currency_per_kg_words(
-    match: re.Match[str],
-    context: RuleContext,
-) -> str:
-    token = match.group("currency")
-    unit_override = None if token.upper() == "VND" else "đồng"
-    amount = context.currency_words(
-        match.group("number"),
-        "VND",
-        unit_override,
-    )
-    return f"{amount} một ki lô gam"
-
-
 def apply(text: str, context: RuleContext) -> str:
     text = _LEGAL_DOCUMENT_RE.sub(
         lambda match: _legal_document_words(match, context),
@@ -97,14 +73,4 @@ def apply(text: str, context: RuleContext) -> str:
         ),
         text,
     )
-    text = _CURRENCY_PER_KG_RE.sub(
-        lambda match: _currency_per_kg_words(match, context),
-        text,
-    )
-    return _PERCENT_PER_YEAR_RE.sub(
-        lambda match: (
-            f"{context.spoken_number(match.group('number'))} "
-            "phần trăm một năm"
-        ),
-        text,
-    )
+    return text

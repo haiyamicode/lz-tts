@@ -7,7 +7,8 @@ in as ``classifier`` so this package imports no model code):
 - caps: an all-caps word is written lower-case (a shouted or headline word), Title-case (a name,
   a sentence start) or kept in capitals (an acronym, read letter by letter).
 - slash: a slash between words becomes a short pause (he/she -> "he, she"; never "or"), a space
-  (AC/DC), the language's "per" ($5/month) or stays (/usr/bin, URLs).
+  (AC/DC), the language's "per" ($5/month; a unit after it is read out: 18 nghìn/kg -> "một ki lô
+  gam") or stays (/usr/bin, URLs).
 
 Spans are found and classified on the text as written; the number reader runs first and the case
 and slash rewrites apply to what it left unchanged (a slash a fixed form already read, 60 km/h,
@@ -19,11 +20,11 @@ from __future__ import annotations
 import re
 from typing import Any, Optional, Sequence
 
-from .engine import verbalize_spoken_text
+from .engine import unit_word, verbalize_spoken_text
 
 PER_WORDS = {
     "en": "per",
-    "vi": "mỗi",
+    "vi": "một",
     "es": "por",
     "pt": "por",
     "it": "al",
@@ -46,6 +47,7 @@ def _lower(word: str, language: str) -> str:
     return word.lower()
 
 
+_UNIT_AFTER_SLASH = re.compile(r"°?[^\W\d_]+")
 _ANCHOR = 8  # characters that must agree to resync after a rewritten stretch
 _SOURCE_REACH = 256  # how far a rewritten stretch of the source may run
 _TARGET_REACH = 2048  # how far its rewrite may run (a long digit string read digit by digit)
@@ -61,7 +63,9 @@ def _resync(source: str, target: str, i: int, j: int) -> Optional[tuple[int, int
         key = source[a : a + _ANCHOR]
         if len(key) < _ANCHOR:  # the source's tail: it must end the target
             start = len(target) - len(key)
-            return (a, start) if start >= j and target.endswith(key) else None
+            if start >= j and target.endswith(key):
+                return a, start
+            continue
         b = target.find(key, j, j + _TARGET_REACH + _ANCHOR)
         if b >= 0:
             return a, b
@@ -121,9 +125,16 @@ def _rewrite(spoken: str, text: str, language: str, caps, slashes) -> str:
         if replacement is None:
             continue
         for position in range(start, end):
-            if text[position] == "/" and mapping[position] is not None:
-                target = mapping[position]
-                edits.append((target, target + 1, replacement))
+            if text[position] != "/" or mapping[position] is None:
+                continue
+            target, cut, spoken_slash = mapping[position], mapping[position] + 1, replacement
+            if reading == "per":
+                unit = _UNIT_AFTER_SLASH.match(text, position + 1)
+                word = unit_word(unit.group(0), language) if unit else None
+                span = _surviving_span(mapping, *unit.span()) if word else None
+                if span is not None and span[0] == cut:
+                    spoken_slash, cut = f"{replacement}{word}", span[1]
+            edits.append((target, cut, spoken_slash))
     if not edits:
         return spoken
     edits.sort()
