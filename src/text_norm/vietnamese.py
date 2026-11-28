@@ -23,15 +23,12 @@ def vietnamese_number_words(value: int | float) -> str:
     return _TERMINAL_FOUR_AFTER_TENS_RE.sub(r"\1 mươi tư", words)
 
 
-_DIGIT_WORDS = ("không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín")
-
-
 def _decimal_words(raw: str) -> str:
-    # The fraction is read digit by digit as written: 12,99 "mười hai phẩy chín chín",
-    # 36,80 "... phẩy tám không" (num2words rounds to two places and reads them as a number).
+    # Read as the spoken reader reads it (num2words rounds to two places: 36,8 was "tám mươi").
+    from .spoken.engine import _fraction_words
+
     integer, fraction = re.split(r"[.,]", raw, maxsplit=1)
-    digits = " ".join(_DIGIT_WORDS[int(digit)] for digit in fraction)
-    return f"{vietnamese_number_words(int(integer))} phẩy {digits}"
+    return f"{vietnamese_number_words(int(integer))} phẩy {_fraction_words(fraction, 'vi')}"
 
 
 def _number_to_words(match: re.Match[str]) -> str:

@@ -86,7 +86,7 @@ class TestNum2Words(unittest.TestCase):
         self.assertEqual(self._convert("3.500.000"), "ba triệu năm trăm nghìn")
 
     def test_decimal_two_digits(self):
-        self.assertEqual(self._convert(3.14), "ba phẩy một bốn")
+        self.assertEqual(self._convert(3.14), "ba phẩy mười bốn")
 
     def test_decimal_one_digit(self):
         self.assertEqual(self._convert(1.5), "một phẩy năm")
@@ -147,7 +147,7 @@ class TestPatternMatching(unittest.TestCase):
     def test_decimal_number(self):
         matches = _find_pattern_matches("Giá 3.14 đô", 0, [self.number_rule], "vi-VN")
         self.assertEqual(len(matches), 1)
-        self.assertEqual(matches[0].rule.replacement, "ba phẩy một bốn")
+        self.assertEqual(matches[0].rule.replacement, "ba phẩy mười bốn")
 
     def test_language_filter(self):
         matches = _find_pattern_matches("Có 42 người", 0, [self.number_rule], "en-US")

@@ -168,6 +168,7 @@ LOCALE = SpokenLocale(
     rate_denominator_aliases={},
     ordinal_words=_ordinal_words,
     cardinal_words=_cardinal_words,
+    decimal_fraction_number=True,
     bare_hour_clock=True,
     degree_words=('độ', 'độ'),
 )

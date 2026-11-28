@@ -107,18 +107,17 @@ class Num2Word_VI(object):
         s = str(parsed)
         if '.' in s:
             int_part, dec_part = s.split('.', 1)
-            # The written fraction keeps its zeros (12,50 is "phẩy năm không"); float would drop them.
-            written = re.fullmatch(r"\d+[.,](\d+)", number.strip()) if isinstance(number, str) else None
-            if written:
-                dec_part = written.group(1)
         else:
             int_part, dec_part = s, ''
 
         start_word = self.vietnam_number(int(int_part))
         final_result = start_word
         if dec_part and any(d != '0' for d in dec_part):
-            # Read digit by digit: 12,99 is "mười hai phẩy chín chín".
-            final_result = final_result + ' phẩy ' + ' '.join(to_19[int(d)] for d in dec_part)
+            final_result = final_result + ' phẩy '
+            if len(dec_part) <= 2:
+                final_result = final_result + self.vietnam_number(int(dec_part))
+            else:
+                final_result = final_result + ' '.join(to_19[int(d)] for d in dec_part)
         return final_result
 
     def to_cardinal(self, number):
