@@ -8,6 +8,11 @@ Each facet is a kind of span with its own labels:
   (a headline or shouted word), title (a name, a sentence start) or caps (an acronym).
 - ``slash``: every run of non-space characters with a slash and a letter. comma (he/she: a short
   pause), join (AC/DC: no pause), per ($5/month: the language's "per") or slash (/usr/bin: kept).
+- ``roman``: every Roman numeral written in capitals (a lone I, V, X, L, C, D, M too; fr with its
+  ordinal ending, XIXe, Ier) and every lower-case one in parentheses, (iv). keep (the pronoun I,
+  vitamin C, CD, Malcolm X), cardinal (World War II, thế kỷ XXI, Louis XIV in French), ordinal
+  (XIXe siècle, das II. Vatikanische Konzil, Thế chiến II), regnal / regnal_f (after a man's /
+  woman's name: Henry VIII, Isabel II; the language decides the words) or year (MMXXIV).
 - ``replacement``: every token a replacement rule (``data/replacements/rules.jsonl``) matches and
   does not always replace. keep, or replace (vi "AI" the technology reads "ây ai", "ai" is "who").
 
@@ -35,13 +40,14 @@ import logging
 import os
 import re
 import threading
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, List, Optional, Sequence, Tuple
 
 import torch
 import torch.nn as nn
+from torch.nn.utils.rnn import pad_sequence
 
 from .hf_cache import get_shared_hf_encoder, resolve_hf_tokenizer_path
 
@@ -60,6 +66,7 @@ FACETS: dict[str, Tuple[str, ...]] = {
     "caps": ("lower", "title", "caps"),
     "slash": ("comma", "join", "per", "slash"),
     "replacement": ("keep", "replace"),
+    "roman": ("keep", "cardinal", "ordinal", "regnal", "regnal_f", "year"),
 }
 FACET_NAMES: Tuple[str, ...] = tuple(FACETS)
 LABELS: Tuple[str, ...] = tuple(label for labels in FACETS.values() for label in labels)
@@ -74,7 +81,10 @@ Query = Tuple[str, int, int]  # (facet, start, end)
 # --------------------------------------------------------------------------- spans
 
 
-_WORD_RE = re.compile(r"[^\W\d_]+")
+# Chinese, Japanese and Korean script, written without spaces: never part of a Latin word (AI
+# in "AI技术", II in "伊丽莎白II世"), and caseless, so a run of it is no all-caps word.
+_CJK = "\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef"
+_WORD_RE = re.compile(rf"[^\W\d_{_CJK}]+")
 _DIGIT_RUN_RE = re.compile(r"\d+")
 _SLASH_RUN_RE = re.compile(r"\S*/\S*")
 _SLASH_TRIM = "\"'“”‘’«»()[]{}.,;:!?…"
@@ -169,26 +179,46 @@ class SpanWindows:
     word_token_mask: torch.Tensor  # [spans, length] bool
 
 
+SHARED_WINDOW_CONTEXT = 32
+
+
 def span_windows(tokenizer, text: str, spans: Sequence[Span]) -> SpanWindows:
     """Center a window of at most ``MAX_BERT_TOKENS`` tokens on each span.
 
     The text is tokenized once; spans whose windows coincide (every span of a short text) share
-    one encoder row.
+    one encoder row, and in a long text a span reuses an earlier window that already gives it
+    ``SHARED_WINDOW_CONTEXT`` tokens on each side (or reaches the text's end there), so a text
+    full of short spans (the pronoun I) costs one row per stretch, not one per span.
     """
     encoding = tokenizer(text, add_special_tokens=False, return_offsets_mapping=True, verbose=False)
     ids = encoding["input_ids"]
     offsets = encoding["offset_mapping"]
     starts = [start for start, _ in offsets]
+    ends = [end for _, end in offsets]
     budget = MAX_BERT_TOKENS - 2
 
     windows: dict[Tuple[int, int], int] = {}
     span_rows: List[Tuple[int, int, int, int]] = []
     for start, end in spans:
-        covered = [i for i, (left, right) in enumerate(offsets) if left < end and right > start]
+        candidates = range(bisect_right(ends, start), bisect_left(starts, end))
+        covered = [i for i in candidates if offsets[i][0] < end and offsets[i][1] > start]
         if not covered:
             nearest = min(bisect_left(starts, start), max(len(ids) - 1, 0))
             covered = [nearest]
         first, last = covered[0], min(covered[-1], covered[0] + budget - 1)
+        shared = next(
+            (
+                (left, right)
+                for left, right in reversed(windows)
+                if (left == 0 or first - left >= SHARED_WINDOW_CONTEXT)
+                and (right == len(ids) or right - 1 - last >= SHARED_WINDOW_CONTEXT)
+                and left <= first and last < right
+            ),
+            None,
+        )
+        if shared is not None:
+            span_rows.append((windows[shared], shared[0], first, last))
+            continue
         if len(ids) <= budget:
             left = 0
         else:
@@ -268,11 +298,9 @@ def encode_spans(
             count = windows.input_ids.size(0)
             view_rows = hidden_rows[cursor : cursor + count]
             cursor += count
+            attention, words = windows.attention_mask.to(device), windows.word_token_mask.to(device)
             per_view.append(
-                [
-                    (view_rows[row], windows.attention_mask[row].to(device), windows.word_token_mask[i].to(device))
-                    for i, row in enumerate(windows.window_index.tolist())
-                ]
+                [(view_rows[row], attention[row], words[i]) for i, row in enumerate(windows.window_index.tolist())]
             )
         lowered = per_view[-1]
         out[index] = [SpanFeatures(written, low) for written, low in zip(per_view[0], lowered)]
@@ -282,20 +310,17 @@ def encode_spans(
 def stack_features(features: Sequence[SpanFeatures], device: torch.device) -> Tuple[torch.Tensor, ...]:
     """Batch tensors for the head: the written view's tokens fill the first H channels and the
     lowered view's tokens, after them on the token axis, the last H."""
-    written = max(f.written[0].size(0) for f in features)
-    lowered = max(f.lowered[0].size(0) for f in features)
-    size = features[0].written[0].size(-1)
-    hidden = torch.zeros(len(features), written + lowered, 2 * size, device=device)
-    attention = torch.zeros(len(features), written + lowered, dtype=torch.bool, device=device)
-    words = torch.zeros(len(features), written + lowered, dtype=torch.bool, device=device)
-    for i, feature in enumerate(features):
-        for (h, a, w), offset, channels in (
-            (feature.written, 0, slice(0, size)),
-            (feature.lowered, written, slice(size, 2 * size)),
-        ):
-            hidden[i, offset : offset + h.size(0), channels] = h.to(device=device, dtype=hidden.dtype)
-            attention[i, offset : offset + a.size(0)] = a.to(device)
-            words[i, offset : offset + w.size(0)] = w.to(device)
+
+    def padded(view: str, part: int) -> torch.Tensor:
+        return pad_sequence([getattr(feature, view)[part].to(device) for feature in features], batch_first=True)
+
+    written, lowered = padded("written", 0), padded("lowered", 0)
+    size, split = written.size(-1), written.size(1)
+    hidden = torch.zeros(len(features), split + lowered.size(1), 2 * size, device=device)
+    hidden[:, :split, :size] = written
+    hidden[:, split:, size:] = lowered
+    attention = torch.cat([padded("written", 1), padded("lowered", 1)], dim=1)
+    words = torch.cat([padded("written", 2), padded("lowered", 2)], dim=1)
     return hidden, attention, words
 
 
@@ -358,6 +383,43 @@ def facet_ids(facets: Iterable[str], device=None) -> torch.Tensor:
     return torch.tensor([FACET_NAMES.index(facet) for facet in facets], dtype=torch.long, device=device)
 
 
+_ROMAN_NUMERAL_RE = re.compile(r"M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})")
+# A capital numeral, with French's ordinal endings (checked below); not glued to a word, a digit,
+# a hyphen before it or C++/C#/M&M, nor I'm / I'll (a possessive VIII's is fine).
+# A letter or digit next to the numeral makes it part of a word, unless it is Chinese, Japanese or
+# Korean script, written without spaces (亨利VIII, II型, 第IV章).
+_WORD_CHAR = rf"(?![{_CJK}])\w"
+_ROMAN_TOKEN_RE = re.compile(
+    rf"(?<![&@#/\\-])(?<!{_WORD_CHAR})(?P<numeral>[MDCLXVI]+)"
+    r"(?P<suffix>ères|ère|ers|er|res|re|èmes|ème|emes|eme|es|e|ᵉʳ|ʳᵉ|ᵉ)?"
+    rf"(?!{_WORD_CHAR}|[+#&]|['’](?!s\b))"
+)
+_ROMAN_PAREN_RE = re.compile(r"(?<=\()[mdclxvi]+(?=\))")
+_FIRST_SUFFIXES = frozenset({"er", "ers", "re", "res", "ère", "ères", "ᵉʳ", "ʳᵉ"})
+
+
+def roman_spans(text: str, language: Optional[str] = None) -> List[Span]:
+    """Every Roman numeral in capitals, a lone letter too (the reading decides: I the pronoun, C
+    the vitamin), and every lower-case one in parentheses, (iv). In French an ordinal ending is
+    part of the span: Ier, Ire (first only), IIe, XIXe, XIXème (not after a lone I, L, C, D or M:
+    Le, De, Mes are words)."""
+    french = base_language(language) == "fr"
+    spans = []
+    for match in _ROMAN_TOKEN_RE.finditer(text):
+        numeral, suffix = match.group("numeral"), match.group("suffix")
+        if not _ROMAN_NUMERAL_RE.fullmatch(numeral):
+            continue
+        if suffix:
+            first = suffix in _FIRST_SUFFIXES
+            if not french or (first and numeral != "I") or (not first and len(numeral) == 1 and numeral not in "VX"):
+                continue
+        spans.append(match.span())
+    for match in _ROMAN_PAREN_RE.finditer(text):
+        if _ROMAN_NUMERAL_RE.fullmatch(match.group(0).upper()):
+            spans.append(match.span())
+    return sorted(spans)
+
+
 def label_id(facet: str, label: str) -> int:
     return _FACET_OFFSETS[facet] + FACETS[facet].index(label)
 
@@ -374,10 +436,11 @@ class Analysis:
     caps: List[Tuple[int, int, str]] = field(default_factory=list)
     slashes: List[Tuple[int, int, str]] = field(default_factory=list)
     replacements: List[Tuple[int, int, str]] = field(default_factory=list)
+    romans: List[Tuple[int, int, str]] = field(default_factory=list)
 
 
-_ANALYSIS_FIELDS = {"number": "numbers", "caps": "caps", "slash": "slashes"}
-_SPAN_FINDERS = {"number": number_spans, "caps": caps_spans, "slash": slash_spans}
+_ANALYSIS_FIELDS = {"number": "numbers", "caps": "caps", "slash": "slashes", "roman": "romans"}
+_SPAN_FINDERS = {"number": number_spans, "caps": caps_spans, "slash": slash_spans, "roman": roman_spans}
 
 
 class SemanticClassifierRunner:
@@ -469,7 +532,9 @@ class SemanticClassifierRunner:
         rule_matches: List[list] = [[] for _ in items]
         for index, (text, language) in enumerate(items):
             for facet in facets:
-                if facet in _SPAN_FINDERS:
+                if facet == "roman":
+                    queries[index].extend((facet, start, end) for start, end in roman_spans(text, language))
+                elif facet in _SPAN_FINDERS:
                     queries[index].extend((facet, start, end) for start, end in _SPAN_FINDERS[facet](text))
         if "replacement" in facets:
             from .context_replacer import get_replacer

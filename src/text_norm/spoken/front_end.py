@@ -9,6 +9,9 @@ in as ``classifier`` so this package imports no model code):
 - slash: a slash between words becomes a short pause (he/she -> "he, she"; never "or"), a space
   (AC/DC), the language's "per" ($5/month; a unit after it is read out: 18 nghìn/kg -> "một ki lô
   gam") or stays (/usr/bin, URLs).
+- roman: a Roman numeral is read as a number (World War II, Henry VIII, XIXe siècle; ``roman``
+  has each language's words) or stays (the pronoun I, vitamin C, CD). A numeral read as a number
+  is not touched by its caps reading.
 
 Spans are found and classified on the text as written; the number reader runs first and the case
 and slash rewrites apply to what it left unchanged (a slash a fixed form already read, 60 km/h,
@@ -21,6 +24,7 @@ import re
 from typing import Any, Optional, Sequence
 
 from .engine import unit_word, verbalize_spoken_traced
+from .roman import roman_words
 from .traced import Traced
 
 PER_WORDS = {
@@ -35,7 +39,7 @@ PER_WORDS = {
     "id": "per",
 }
 SLASH_REWRITES = {"comma": ", ", "join": " "}
-FACETS = ("number", "caps", "slash")
+FACETS = ("number", "caps", "slash", "roman")
 
 
 def _base_language(language: Optional[str]) -> str:
@@ -70,12 +74,23 @@ def _surviving_span(mapping: list[Optional[int]], start: int, end: int) -> Optio
     return positions[0], positions[-1] + 1
 
 
-def _rewrite(reader: Traced, text: str, language: str, caps, slashes) -> str:
-    """Apply the case and slash readings to the spoken text, on spans it kept as written."""
+def _rewrite(reader: Traced, text: str, language: str, caps, slashes, romans=()) -> str:
+    """Apply the Roman numeral, case and slash readings to the spoken text, on spans it kept as written."""
     spoken, mapping = reader.text, _char_map(reader, len(text))
     edits: list[tuple[int, int, str]] = []
+    read = set()
+    for start, end, reading in romans:
+        span = _surviving_span(mapping, start, end)
+        if span is None:
+            continue
+        found = roman_words(spoken[span[0] : span[1]], reading, language, spoken[: span[0]], spoken[span[1] :])
+        if found is None:
+            continue
+        words, taken = found
+        edits.append((span[0], span[1] + taken, words))
+        read.add((start, end))
     for start, end, case in caps:
-        if case == "caps":
+        if case == "caps" or (start, end) in read:
             continue
         span = _surviving_span(mapping, start, end)
         if span is None:
@@ -144,7 +159,7 @@ def verbalize_in_context(
             return picked
 
         spoken = verbalize_spoken_traced(text, base, number_modes) if "number" in facets else Traced(text)
-        out.append(_rewrite(spoken, text, base, analysis.caps, analysis.slashes))
+        out.append(_rewrite(spoken, text, base, analysis.caps, analysis.slashes, analysis.romans))
     return out
 
 

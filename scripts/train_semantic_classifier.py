@@ -1,7 +1,7 @@
 """Train the semantic classifier (piper.semantic_classifier): every facet, one model.
 
 Facets and their hand-written samples (``scripts/semantic_samples/``, format in each file's header):
-number (numbers.tsv), caps (caps.tsv), slash (slash.tsv), replacement (replacement.tsv).
+number (numbers.tsv), caps (caps.tsv), slash (slash.tsv), roman (roman.tsv), replacement (replacement.tsv).
 
 The frozen multilingual DistilBERT encodes every sample once, in both views (as written, and with
 its all-caps words lower-cased); only the head trains, on every facet at once, and its weights
@@ -41,6 +41,7 @@ from piper.semantic_classifier import (  # noqa: E402
     label_id,
     lower,
     number_spans,
+    roman_spans,
     slash_spans,
     stack_features,
     upper,
@@ -53,7 +54,7 @@ _LOGGER = logging.getLogger(__name__)
 SAMPLES = Path("scripts/semantic_samples")
 
 # Never trained on: scored after the final fit (grep the sample files before adding one). Caps: the
-# reading (or readings) it should give; slash: the label of each slash run.
+# reading (or readings) it should give; slash, roman: the label of each slash run or numeral.
 PROBES = {
     "caps": [
         ("en", "USA TODAY REPORTS RECORD HEAT IN TEXAS", "USA Today reports record heat in Texas"),
@@ -96,6 +97,29 @@ PROBES = {
         ("de", "Das Fahrrad kostet 9 Euro/Tag.", ("per",)),
         ("fr", "Le trajet Bordeaux/Toulouse dure deux heures.", ("join",)),
         ("es", "Más recetas en midominio.es/postres cada semana.", ("slash",)),
+    ],
+    "roman": [
+        ("en", "I hope chapter III is shorter than this one.", ("keep", "cardinal")),
+        ("en", "King Louis XV loved hunting.", ("regnal",)),
+        ("en", "Mary II ruled together with William III.", ("regnal_f", "regnal")),
+        ("en", "Rambo III was filmed in Israel.", ("cardinal",)),
+        ("en", "The building dates from MDCCCLXV.", ("year",)),
+        ("en", "Get a size L, the M is too tight.", ("keep", "keep")),
+        ("en", "World War III would end us all, I fear.", ("cardinal", "keep")),
+        ("en", "After lunch the kids learned the letter V.", ("keep",)),
+        ("vi", "Hội nghị lần thứ V của Ban Chấp hành Trung ương.", ("cardinal",)),
+        ("vi", "Vua Henri IV bị ám sát năm 1610.", ("regnal",)),
+        ("vi", "Văn hóa thế kỷ XVIII để lại nhiều di sản.", ("cardinal",)),
+        ("fr", "Le pape Pie XII a été élu en 1939.", ("regnal",)),
+        ("fr", "Il travaille dans le VIIe arrondissement.", ("ordinal",)),
+        ("de", "Kaiser Wilhelm I. wurde 1871 gekrönt.", ("regnal",)),
+        ("de", "Im XVIII. Jahrhundert entstand das Schloss.", ("ordinal",)),
+        ("es", "Felipe V llegó a España en 1701.", ("regnal",)),
+        ("es", "Fue construido en el siglo XVI.", ("cardinal",)),
+        ("it", "Papa Pio XII fu eletto nel 1939.", ("regnal",)),
+        ("it", "I bambini giocano nel parco.", ("keep",)),
+        ("pt", "A obra é do século XIX.", ("cardinal",)),
+        ("zh", "路易XVI被送上断头台。", ("regnal",)),
     ],
 }
 
@@ -264,6 +288,26 @@ def parse_slash(language: str, raw: str) -> dict:
     return sample("slash", language, text, spans, labels, raw)
 
 
+_ROMAN_RE = re.compile(r"⟦([^⟧]*?):([KCORFY])⟧")
+_ROMAN_CODES = {"K": "keep", "C": "cardinal", "O": "ordinal", "R": "regnal", "F": "regnal_f", "Y": "year"}
+
+
+def parse_roman(language: str, raw: str) -> dict:
+    """Every numeral the finder decides lies in a marker, one per marker."""
+    text, marks = unmark(raw, _ROMAN_RE)
+    spans, labels = [], []
+    found = roman_spans(text, language)
+    for start, end, inner, code in marks:
+        inside = [(a, b) for a, b in found if start <= a and b <= end]
+        if len(inside) != 1:
+            raise ValueError(f"marker {inner!r} holds {len(inside)} numerals: {raw!r}")
+        spans.append(inside[0])
+        labels.append(_ROMAN_CODES[code])
+    if set(found) - set(spans):
+        raise ValueError(f"numeral outside a marker: {raw!r}")
+    return sample("roman", language, text, spans, labels, raw)
+
+
 _REPLACEMENT_RE = re.compile(r"⟦([^⟧]*?):([RK])⟧")
 
 
@@ -279,8 +323,20 @@ def parse_replacement(language: str, raw: str) -> dict:
     )
 
 
-PARSERS = {"number": parse_number, "caps": parse_caps, "slash": parse_slash, "replacement": parse_replacement}
-FILES = {"number": "numbers.tsv", "caps": "caps.tsv", "slash": "slash.tsv", "replacement": "replacement.tsv"}
+PARSERS = {
+    "number": parse_number,
+    "caps": parse_caps,
+    "slash": parse_slash,
+    "roman": parse_roman,
+    "replacement": parse_replacement,
+}
+FILES = {
+    "number": "numbers.tsv",
+    "caps": "caps.tsv",
+    "slash": "slash.tsv",
+    "roman": "roman.tsv",
+    "replacement": "replacement.tsv",
+}
 
 
 # --------------------------------------------------------------------------- training
@@ -412,14 +468,14 @@ def report(items: list[dict], predictions: list[str]) -> dict:
 @torch.no_grad()
 def probe(models, tokenizer, bert, device) -> None:
     """Score the probes: caps lines read right (and words read as letters exactly when they
-    should be), slash runs labelled right."""
+    should be), slash runs and Roman numerals labelled right."""
     print("\nProbes (not in the samples):")
-    finders = {"caps": caps_spans, "slash": slash_spans}
+    finders = {"caps": lambda text, _: caps_spans(text), "slash": lambda text, _: slash_spans(text), "roman": roman_spans}
     for facet, probes in PROBES.items():
-        items = [
-            sample(facet, language, text, finders[facet](text), [FACETS[facet][0]] * len(finders[facet](text)), text)
-            for language, text, _ in probes
-        ]
+        items = []
+        for language, text, _ in probes:
+            spans = finders[facet](text, language)
+            items.append(sample(facet, language, text, spans, [FACETS[facet][0]] * len(spans), text))
         encode(items, tokenizer, bert, device)
         predictions = iter(predict(models, [f for item in items for f in item["features"]], device))
         right = letters = 0

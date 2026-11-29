@@ -1,8 +1,8 @@
-"""The VoxCPM text front end: case and slash readings applied to the spoken text."""
+"""The VoxCPM text front end: case, slash and Roman numeral readings applied to the spoken text."""
 
 import pytest
 
-from src.piper.semantic_classifier import DEFAULT_CHECKPOINT, caps_spans, slash_spans
+from src.piper.semantic_classifier import DEFAULT_CHECKPOINT, caps_spans, roman_spans, slash_spans
 from src.text_norm.spoken import verbalize_in_context
 from src.text_norm.spoken.engine import verbalize_spoken_traced
 from src.text_norm.spoken.front_end import _rewrite
@@ -32,6 +32,43 @@ def _spans(finder, text, *labels):
 )
 def test_rewrite_applies_the_readings(language, text, caps, slashes, spoken):
     assert _rewrite(Traced(text), text, language, _spans(caps_spans, text, *caps), _spans(slash_spans, text, *slashes)) == spoken
+
+
+@pytest.mark.parametrize(
+    "language, text, romans, spoken",
+    [
+        ("en", "Henry VIII's wives and World War II.", ("regnal", "cardinal"),
+         "Henry the eighth's wives and World War two."),
+        ("en", "I think part I is long.", ("keep", "cardinal"), "I think part one is long."),
+        ("en", "Take vitamin C, copyright MMXXIV.", ("keep", "year"), "Take vitamin C, copyright twenty twenty-four."),
+        ("de", "Unter Ludwig XIV. blühte die Kunst.", ("regnal",), "Unter Ludwig dem Vierzehnten blühte die Kunst."),
+        ("de", "Das II. Vatikanische Konzil.", ("ordinal",), "Das zweite Vatikanische Konzil."),
+        # Before a capital the period may end the sentence: it stays.
+        ("de", "Es regierte Elisabeth II. Danach kam Karl.", ("regnal_f",), "Es regierte Elisabeth die Zweite. Danach kam Karl."),
+        ("fr", "Le XIXe siècle et François Ier.", ("ordinal", "regnal"), "Le dix-neuvième siècle et François premier."),
+        ("fr", "Louis XIV et Élisabeth II.", ("regnal", "regnal_f"), "Louis quatorze et Élisabeth deux."),
+        ("vi", "Elizabeth II và thế kỷ XXI.", ("regnal_f", "cardinal"), "Elizabeth đệ nhị và thế kỷ hai mươi mốt."),
+        ("vi", "Thế chiến II và lần thứ I.", ("ordinal", "cardinal"), "Thế chiến thứ hai và lần thứ nhất."),
+        ("es", "La II República y Alfonso XIII.", ("ordinal", "regnal"), "La segunda República y Alfonso trece."),
+        ("es", "El III Congreso y Felipe II.", ("ordinal", "regnal"), "El tercer Congreso y Felipe segundo."),
+        ("it", "La II Guerra e Luigi XIV.", ("ordinal", "regnal"), "La seconda Guerra e Luigi quattordicesimo."),
+        ("zh", "亨利VIII有六位妻子。", ("regnal",), "亨利八世有六位妻子。"),
+        # A language with no Roman reading keeps the numeral.
+        ("ja", "ヘンリーVIII", ("regnal",), "ヘンリーVIII"),
+    ],
+)
+def test_rewrite_reads_roman_numerals(language, text, romans, spoken):
+    found = roman_spans(text, language)
+    assert len(found) == len(romans), [text[a:b] for a, b in found]
+    spans = [(a, b, label) for (a, b), label in zip(found, romans)]
+    assert _rewrite(Traced(text), text, language, [], [], spans) == spoken
+
+
+def test_a_numeral_read_as_a_number_skips_its_case_reading():
+    text = "WORLD WAR II ENDED"
+    caps = [(a, b, "lower") for a, b in caps_spans(text)]
+    romans = [(a, b, "cardinal") for a, b in roman_spans(text, "en")]
+    assert _rewrite(Traced(text), text, "en", caps, [], romans) == "world war two ended"
 
 
 def test_rewrite_only_touches_what_the_number_reader_kept():
@@ -75,6 +112,21 @@ def test_rewrite_finds_a_slash_between_two_rewrites():
         ("en", "Use a 10 foot pole.", "Use a ten foot pole."),
         ("en", "Preheat to 350 °F for 40 min.", "Preheat to three hundred and fifty degrees Fahrenheit for forty minutes."),
         ("en", "The flat is 900 sq ft, not 5 in a row.", "The flat is nine hundred square feet, not five in a row."),
+        ("en", "Henry VIII had six wives, and I think he was cruel.",
+         "Henry the eighth had six wives, and I think he was cruel."),
+        ("en", "My uncle was wounded in World War I and never talked about it.",
+         "My uncle was wounded in World War one and never talked about it."),
+        ("en", "After World War II I moved to Paris.", "After World War two I moved to Paris."),
+        ("en", "Take vitamin C every morning.", "Take vitamin C every morning."),
+        ("en", "The nurse hung a new IV bag.", "The nurse hung a new IV bag."),
+        ("en", "Queen Elizabeth II and King Charles III.", "Queen Elizabeth the second and King Charles the third."),
+        ("fr", "Louis XIV a construit Versailles.", "Louis quatorze a construit Versailles."),
+        ("de", "Unter Ludwig XIV. wuchs Frankreich.", "Unter Ludwig dem Vierzehnten wuchs Frankreich."),
+        ("es", "El rey Felipe VI visitó Sevilla.", "El rey Felipe sexto visitó Sevilla."),
+        ("it", "Il concilio Vaticano II durò tre anni.", "Il concilio Vaticano secondo durò tre anni."),
+        ("vi", "Nữ hoàng Elizabeth II rất được kính trọng.", "Nữ hoàng Elizabeth đệ nhị rất được kính trọng."),
+        ("zh", "伊丽莎白II世访问了中国。", "伊丽莎白二世访问了中国。"),
+        ("zh", "AI技术发展很快。", "AI技术发展很快。"),
     ],
 )
 def test_front_end_in_context(language, text, spoken):
@@ -82,3 +134,11 @@ def test_front_end_in_context(language, text, spoken):
 
     assert verbalize_in_context([(text, language)], get_semantic_classifier(device="cpu")) == [spoken]
 
+
+
+def test_caps_words_stop_at_chinese_japanese_korean_script():
+    from src.piper.semantic_classifier import caps_spans
+
+    assert caps_spans("伊丽莎白II世访问了中国。") == [(4, 6)]
+    assert caps_spans("NHKのニュースを見た。") == [(0, 3)]
+    assert caps_spans("每天吃维生素C对身体好。") == []

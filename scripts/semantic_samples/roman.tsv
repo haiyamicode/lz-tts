@@ -1,0 +1,479 @@
+# Hand-written training samples for the roman facet of the semantic classifier (piper.semantic_classifier).
+# One sample per line: <language>\t<text>. Every Roman numeral written in capitals is decided, a lone
+# I, V, X, L, C, D or M too (also inside words in capitals: MIX, CD, DC), French ordinal endings
+# included (XIXe, Ier, IIe), and every lower-case numeral in parentheses: (iv), (c). Write it as
+# ⟦numeral:X⟧ with X how it is read in this language:
+#   K keep      not a number: the pronoun I, vitamin C, Malcolm X, a CD, size L, the Italian article I
+#   C cardinal  World War II (two), Chapter IV, Super Bowl LVIII, thế kỷ XXI, Louis XIV in French
+#               or Vietnamese past ten, siglo XXI, Alfonso XIII (trece), list items (iii)
+#   O ordinal   a numeral standing for an ordinal that is not a ruler's: XIXe siècle, IIe
+#               arrondissement, das II. Vatikanische Konzil, im XX. Jahrhundert, la II Guerra
+#               Mondiale, Thế chiến II (thế chiến thứ hai), II Corps (Second Corps), secolo XXI
+#   R regnal    after a man's name or title, as rulers and popes are numbered: Henry VIII, Ludwig
+#               XIV., Felipe II, Papa Giovanni XXIII, François Ier, Thurston Howell III; also when the
+#               language reads it as a cardinal (Louis XIV in French, Alfonso XIII): the language decides
+#   F regnal_f  the same after a woman's name: Elizabeth II, Isabel II, Catherine II, Élisabeth Ire
+#   Y year      a year: MCMLXXXIV on a building, Copyright MMXXIV
+# A numeral is a ruler's (R/F) whenever it numbers a person (kings, popes, a family's III); the
+# reading rules per language are in text_norm/spoken/roman.py.
+
+en	⟦I:K⟧ think we should leave before it rains.
+en	Henry ⟦VIII:R⟧ had six wives.
+en	My grandfather fought in World War ⟦II:C⟧.
+en	World War ⟦I:C⟧ began in 1914.
+en	Queen Elizabeth ⟦II:F⟧ reigned for seventy years.
+en	Read chapter ⟦IV:C⟧ before Thursday.
+en	⟦I:K⟧ told her that ⟦I:K⟧ would call back.
+en	Louis ⟦XIV:R⟧ built the palace of Versailles.
+en	The Super Bowl ⟦LVIII:C⟧ was held in Las Vegas.
+en	Pope John Paul ⟦II:R⟧ visited Poland many times.
+en	Can ⟦I:K⟧ borrow your pen for a second?
+en	King Charles ⟦III:R⟧ was crowned in May.
+en	She has type ⟦II:C⟧ diabetes.
+en	He was diagnosed with type ⟦I:C⟧ diabetes as a child.
+en	The drug is now in phase ⟦III:C⟧ trials.
+en	Phase ⟦I:C⟧ tested the dose on healthy volunteers.
+en	Richard ⟦III:R⟧ is one of Shakespeare's darkest plays.
+en	We watched Rocky ⟦IV:C⟧ last night.
+en	Final Fantasy ⟦VII:C⟧ is still my favourite game.
+en	Star Wars Episode ⟦IV:C⟧ came out in 1977.
+en	Grand Theft Auto ⟦V:C⟧ sold millions of copies.
+en	Apollo ⟦XIII:C⟧ never landed on the moon.
+en	The Saturn ⟦V:C⟧ rocket was enormous.
+en	Take vitamin ⟦C:K⟧ and vitamin ⟦D:K⟧ every morning.
+en	Malcolm ⟦X:K⟧ gave that speech in 1964.
+en	I'm sure ⟦I:K⟧ left my keys on the table.
+en	You and ⟦I:K⟧ should talk.
+en	In part ⟦I:K⟧ agree with you.
+en	Read part ⟦I:C⟧ before you start part ⟦II:C⟧.
+en	Henry ⟦V:R⟧ won at Agincourt.
+en	Charles ⟦V:R⟧ ruled half of Europe.
+en	Peter ⟦I:R⟧ moved the capital to Saint Petersburg.
+en	Catherine ⟦II:F⟧ expanded the Russian empire.
+en	Queen Mary ⟦I:F⟧ was the daughter of Henry ⟦VIII:R⟧.
+en	Elizabeth ⟦I:F⟧ never married.
+en	Napoleon ⟦III:R⟧ was the nephew of Napoleon ⟦I:R⟧.
+en	Pope Benedict ⟦XVI:R⟧ resigned in 2013.
+en	Pope Leo ⟦XIII:R⟧ wrote about workers' rights.
+en	King George ⟦III:R⟧ lost the American colonies.
+en	Philip ⟦II:R⟧ of Spain sent the Armada.
+en	Ramesses ⟦II:R⟧ ruled Egypt for sixty-six years.
+en	Ivan ⟦IV:R⟧ is better known as Ivan the Terrible.
+en	Robert Griffin ⟦III:R⟧ was drafted second overall.
+en	Henry Ford ⟦II:R⟧ ran the company after the war.
+en	Thurston Howell ⟦III:R⟧ was stranded on the island.
+en	Copyright ⟦MMXXIV:Y⟧ by the author.
+en	The cornerstone reads ⟦MCMXII:Y⟧.
+en	The film ends with ⟦MCMXCIX:Y⟧ in the credits.
+en	Anno Domini ⟦MDCCLXXVI:Y⟧ is carved above the door.
+en	Did you burn the songs onto a ⟦CD:K⟧?
+en	We flew to Washington ⟦DC:K⟧ for the march.
+en	Send me your ⟦CV:K⟧ by Friday.
+en	The ⟦MC:K⟧ kept the crowd going all night.
+en	She works as an ⟦MD:K⟧ in Boston.
+en	Do you have this shirt in ⟦XL:K⟧?
+en	The shirt only comes in size ⟦M:K⟧ or ⟦L:K⟧.
+en	He got a ⟦C:K⟧ on the final exam.
+en	The song is in ⟦C:K⟧ major.
+en	She writes her drivers in ⟦C:K⟧ and assembly.
+en	Plan ⟦C:K⟧ is to drive through the night.
+en	She posted the video on ⟦X:K⟧ this morning.
+en	The ⟦X:K⟧ marks the spot on the map.
+en	Generation ⟦X:K⟧ grew up with cable TV.
+en	The doctor ordered an ⟦X:K⟧-ray of my wrist.
+en	⟦D:K⟧-Day was June 6, 1944.
+en	She had a ⟦C:K⟧-section with her first child.
+en	He wore a ⟦V:K⟧-neck sweater.
+en	Take ⟦I:K⟧-95 south to Miami.
+en	The nurse started an ⟦IV:K⟧ drip.
+en	He needed ⟦IV:K⟧ fluids after the race.
+en	Turn the radio to ⟦MIX:K⟧ FM.
+en	Open the file in ⟦VI:K⟧ and save it.
+en	Wrap the image in a ⟦DIV:K⟧ tag.
+en	Put the ⟦CC:K⟧ address under the subject line.
+en	The ⟦XC:K⟧ team runs five miles every morning.
+en	Draw the letter ⟦M:K⟧ on the board.
+en	The ⟦L:K⟧ train was delayed again.
+en	⟦V:K⟧ for Vendetta came out in 2005.
+en	The geese flew in a ⟦V:K⟧ shape.
+en	Title ⟦IX:C⟧ changed college sports.
+en	Article ⟦III:C⟧ of the Constitution covers the courts.
+en	Section ⟦II:C⟧ explains the method.
+en	The appendix is in volume ⟦XII:C⟧.
+en	Book ⟦I:C⟧ of the Iliad opens with Achilles' rage.
+en	Act ⟦III:C⟧, scene two, is the balcony scene.
+en	It was a category ⟦V:C⟧ storm.
+en	She has stage ⟦IV:C⟧ cancer.
+en	It is a schedule ⟦I:C⟧ substance.
+en	The Vatican ⟦II:C⟧ council changed the Mass.
+en	The iPhone ⟦X:C⟧ dropped the home button.
+en	Mac OS ⟦X:C⟧ was released in 2001.
+en	The Mark ⟦II:C⟧ version had a bigger engine.
+en	The ⟦II:O⟧ Corps landed in North Africa.
+en	The ⟦XX:O⟧ Bomber Command flew from India.
+en	⟦I:K⟧ wrote to Henry and ⟦I:K⟧ waited.
+en	When the chapter ended, ⟦I:K⟧ closed the book.
+en	After World War ⟦II:C⟧ ⟦I:K⟧ moved to Canada.
+en	Charles and ⟦I:K⟧ went to the market.
+en	Mary, ⟦I:K⟧ think you're right.
+en	Honestly, ⟦I:K⟧ don't know.
+en	⟦I:K⟧ love you.
+en	"⟦I:K⟧ can't," she said.
+en	⟦I:K⟧ have read part ⟦II:C⟧ twice.
+en	At least once a week ⟦I:K⟧ go swimming.
+en	What ⟦I:K⟧ mean is simple.
+en	That is what ⟦I:K⟧ said.
+en	The answer, ⟦I:K⟧ suppose, is no.
+en	⟦I:K⟧ AM SO TIRED TODAY.
+en	⟦I:K⟧ WILL NEVER FORGET THIS.
+en	WORLD WAR ⟦II:C⟧ ENDED IN 1945.
+en	CHAPTER ⟦IV:C⟧: THE RETURN
+en	KING HENRY ⟦VIII:R⟧ AND HIS WIVES
+en	The options are (⟦i:C⟧) cash, (⟦ii:C⟧) card and (⟦iii:C⟧) transfer.
+en	See clause (⟦iv:C⟧) for details.
+en	Answer (a), (b) or (⟦c:K⟧).
+en	Items (a) to (⟦d:K⟧) are optional.
+en	The photo is marked (⟦c:K⟧) 2019.
+en	Pius ⟦IX:R⟧ was pope for thirty-one years.
+en	Pope Pius ⟦X:R⟧ was made a saint.
+en	Charles ⟦X:R⟧ was the last Bourbon king of France.
+en	Alexander ⟦III:R⟧ of Macedon died young.
+en	Frederick ⟦II:R⟧ played the flute.
+en	Mehmed ⟦II:R⟧ took Constantinople in 1453.
+en	John ⟦D:K⟧. Rockefeller ⟦III:R⟧ founded the museum.
+en	Edward ⟦VII:R⟧ gave his name to an era.
+en	William ⟦IV:R⟧ was Victoria's uncle.
+en	Queen Margrethe ⟦II:F⟧ stepped down in 2024.
+en	Queen Isabella ⟦I:F⟧ funded the voyage.
+en	Is Henry ⟦VIII:R⟧ the one with six wives? ⟦I:K⟧ forget.
+en	Rocky ⟦II:C⟧ is better than the first one.
+en	The Godfather Part ⟦II:C⟧ won best picture.
+en	Toy Story ⟦III:C⟧ made me cry.
+en	Super Bowl ⟦LIX:C⟧ is next February.
+en	Henry ⟦IV:R⟧, Part ⟦I:C⟧ opens in London.
+en	The ⟦I:K⟧ in my name is silent.
+en	Spell it with a capital ⟦I:K⟧.
+en	Dot the ⟦I:K⟧ and cross the t.
+en	The Roman numeral ⟦X:C⟧ stands for ten.
+en	⟦XIV:C⟧ plus ⟦VI:C⟧ is ⟦XX:C⟧.
+en	She joined Marvel's ⟦X:K⟧-Men in the sequel.
+en	He took ⟦DC:K⟧ comics to the convention.
+en	The ⟦CD:K⟧ player skipped every track.
+en	The court is at ⟦XI:C⟧ Tower Street.
+en	Louis ⟦XVI:R⟧ was executed in 1793.
+vi	Thế kỷ ⟦XXI:C⟧ là thế kỷ của công nghệ.
+vi	Cuộc sống ở thế kỷ ⟦XIX:C⟧ rất khác bây giờ.
+vi	Em đọc chương ⟦IV:C⟧ trước buổi học nhé.
+vi	Phần ⟦II:C⟧ của cuốn sách hay hơn phần ⟦I:C⟧.
+vi	Tập ⟦III:C⟧ sẽ ra mắt vào tháng sau.
+vi	Đại hội ⟦XIII:C⟧ của Đảng diễn ra năm 2021.
+vi	Quốc hội khóa ⟦XV:C⟧ họp kỳ thứ tám.
+vi	Ông tôi từng tham gia Thế chiến ⟦II:O⟧.
+vi	Thế chiến ⟦I:O⟧ bắt đầu từ năm 1914.
+vi	Chiến tranh thế giới thứ ⟦II:C⟧ kết thúc năm 1945.
+vi	Nữ hoàng Elizabeth ⟦II:F⟧ trị vì suốt bảy mươi năm.
+vi	Vua Charles ⟦III:R⟧ đăng quang vào tháng năm.
+vi	Giáo hoàng Gioan Phaolô ⟦II:R⟧ từng đến thăm nhiều nước châu Á.
+vi	Vua Louis ⟦XIV:R⟧ cho xây cung điện Versailles.
+vi	Vua Louis ⟦XVI:R⟧ bị xử tử năm 1793.
+vi	Hoàng đế Napoléon ⟦III:R⟧ là cháu của Napoléon ⟦I:R⟧.
+vi	Vua Henry ⟦VIII:R⟧ có sáu người vợ.
+vi	Giáo hoàng Benedict ⟦XVI:R⟧ từ nhiệm năm 2013.
+vi	Nữ hoàng Victoria và vua Edward ⟦VII:R⟧ đều sống ở cung điện này.
+vi	Uống vitamin ⟦C:K⟧ mỗi sáng tốt cho sức khỏe.
+vi	Áo này có size ⟦M:K⟧ và ⟦L:K⟧.
+vi	Chị mua giúp em cái áo size ⟦XL:K⟧ nhé.
+vi	Gửi ⟦CV:K⟧ cho phòng nhân sự trước thứ sáu.
+vi	Anh ấy làm ⟦MC:K⟧ cho chương trình truyền hình.
+vi	Bài hát được phát hành trên đĩa ⟦CD:K⟧.
+vi	Bệnh nhân đái tháo đường type ⟦II:C⟧ cần ăn kiêng.
+vi	Thuốc đang ở giai đoạn ⟦III:C⟧ của thử nghiệm lâm sàng.
+vi	Bà tôi bị ung thư giai đoạn ⟦IV:C⟧.
+vi	Lớp mình học bài ⟦V:C⟧ hôm nay.
+vi	Điều ⟦II:C⟧ của hiến pháp nói về quyền con người.
+vi	Mục ⟦I:C⟧ trình bày lý do chọn đề tài.
+vi	Lần thứ ⟦I:C⟧ tôi gặp cô ấy là ở Hà Nội.
+vi	Công trình hoàn thành năm ⟦MCMXII:Y⟧ theo dòng chữ trên cổng.
+vi	Bức thư được viết bằng tiếng Anh: "⟦I:K⟧ love you".
+vi	Anh ấy đăng bài lên mạng xã hội ⟦X:K⟧.
+vi	Chụp ⟦X:K⟧ quang phổi để kiểm tra.
+vi	Nhóm máu của tôi là O không phải ⟦D:K⟧.
+vi	Hội nghị Trung ương ⟦VIII:C⟧ bàn về kinh tế.
+vi	Kỳ họp thứ ⟦IV:C⟧ của Quốc hội bắt đầu sáng nay.
+vi	Tháng ⟦IV:C⟧ năm ấy trời mưa nhiều.
+vi	Đây là thế kỷ ⟦XX:C⟧, không phải thế kỷ ⟦XXI:C⟧.
+vi	Vùng ⟦IV:C⟧ chiến thuật nằm ở miền Tây.
+vi	Quân khu ⟦VII:C⟧ đóng ở Thành phố Hồ Chí Minh.
+vi	Đội ⟦II:C⟧ đã thắng đội ⟦I:C⟧ trong trận chung kết.
+vi	Final Fantasy ⟦VII:C⟧ là trò chơi tôi thích nhất.
+vi	Phim Rocky ⟦IV:C⟧ ra mắt năm 1985.
+vi	Tàu Apollo ⟦XI:C⟧ đưa người lên Mặt Trăng.
+vi	Hiệp ⟦II:C⟧ của trận đấu rất kịch tính.
+vi	Mục (⟦ii:C⟧) yêu cầu nộp bản sao giấy tờ.
+fr	Louis ⟦XIV:R⟧ a fait construire le château de Versailles.
+fr	Le ⟦XIXe:O⟧ siècle a vu naître le chemin de fer.
+fr	François ⟦Ier:R⟧ a accueilli Léonard de Vinci.
+fr	Napoléon ⟦Ier:R⟧ est mort à Sainte-Hélène.
+fr	Napoléon ⟦III:R⟧ a modernisé Paris.
+fr	La ⟦Ve:O⟧ République a été fondée en 1958.
+fr	Il habite dans le ⟦XVIe:O⟧ arrondissement.
+fr	Nous avons un appartement dans le ⟦IIe:O⟧ arrondissement.
+fr	Au ⟦XXe:O⟧ siècle, la ville a doublé de taille.
+fr	La Seconde Guerre mondiale a marqué le ⟦XXe:O⟧ siècle.
+fr	Élisabeth ⟦II:F⟧ a régné pendant soixante-dix ans.
+fr	Le pape Jean-Paul ⟦II:R⟧ venait de Pologne.
+fr	Le pape Léon ⟦XIV:R⟧ a été élu en mai.
+fr	Henri ⟦IV:R⟧ a signé l'édit de Nantes.
+fr	Louis ⟦XVI:R⟧ a été guillotiné en 1793.
+fr	Charles ⟦III:R⟧ est le roi du Royaume-Uni.
+fr	Lisez le chapitre ⟦IV:C⟧ pour demain.
+fr	L'acte ⟦III:C⟧ se passe dans un jardin.
+fr	Le tome ⟦II:C⟧ sort en librairie la semaine prochaine.
+fr	Le concile Vatican ⟦II:C⟧ a changé la liturgie.
+fr	Il souffre d'un diabète de type ⟦II:C⟧.
+fr	L'essai est entré en phase ⟦III:C⟧.
+fr	Prenez de la vitamine ⟦C:K⟧ chaque matin.
+fr	Envoyez votre ⟦CV:K⟧ avant vendredi.
+fr	J'ai acheté le ⟦CD:K⟧ de ce groupe.
+fr	Je voudrais ce pull en taille ⟦M:K⟧.
+fr	Le ⟦IIIe:O⟧ Reich a duré douze ans.
+fr	Catherine ⟦II:F⟧ de Russie correspondait avec Voltaire.
+fr	Marie ⟦Ire:F⟧ d'Angleterre était la fille d'Henri ⟦VIII:R⟧.
+fr	Philippe ⟦IV:R⟧ le Bel a fait arrêter les Templiers.
+fr	Le ⟦XVIIIe:O⟧ siècle est le siècle des Lumières.
+fr	Ce texte date du ⟦XIIe:O⟧ siècle.
+fr	Le ⟦Ier:O⟧ arrondissement abrite le Louvre.
+fr	Elle a terminé la ⟦IIe:O⟧ partie du concours.
+fr	Rocky ⟦IV:C⟧ passe ce soir à la télévision.
+fr	L'article ⟦II:C⟧ du traité concerne les frontières.
+fr	Le roman se divise en trois livres ; le livre ⟦I:C⟧ est le plus court.
+fr	Achevé en ⟦MDCCLXXXIX:Y⟧, le bâtiment porte cette date au fronton.
+fr	Vie et mort de Louis ⟦XIII:R⟧, roi de France.
+fr	Ce soir, le DJ commence à minuit.
+fr	La CIA et la DGSE coopèrent.
+fr	Il a un QI très élevé.
+de	Ludwig ⟦XIV.:R⟧ ließ Versailles bauen.
+de	Friedrich ⟦II.:R⟧ von Preußen spielte Flöte.
+de	Unter Ludwig ⟦XIV.:R⟧ blühte die Kunst.
+de	Papst Johannes Paul ⟦II.:R⟧ stammte aus Polen.
+de	Papst Leo ⟦XIV.:R⟧ wurde im Mai gewählt.
+de	Elisabeth ⟦II.:F⟧ regierte siebzig Jahre lang.
+de	Katharina ⟦II.:F⟧ erweiterte das Russische Reich.
+de	Heinrich ⟦VIII.:R⟧ hatte sechs Frauen.
+de	Karl ⟦V.:R⟧ herrschte über ein Weltreich.
+de	Wilhelm ⟦II.:R⟧ dankte 1918 ab.
+de	Das ⟦II.:O⟧ Vatikanische Konzil endete 1965.
+de	Im ⟦XX.:O⟧ Jahrhundert wuchs die Stadt rasant.
+de	Das Buch erzählt vom ⟦XIX.:O⟧ Jahrhundert.
+de	Lesen Sie Kapitel ⟦IV:C⟧ bis Donnerstag.
+de	Teil ⟦II:C⟧ des Films ist besser als Teil ⟦I:C⟧.
+de	Er hat Diabetes Typ ⟦II:C⟧.
+de	Das Medikament ist in Phase ⟦III:C⟧.
+de	Der Zweite Weltkrieg endete 1945.
+de	Nehmen Sie täglich Vitamin ⟦C:K⟧.
+de	Schicken Sie uns Ihren Lebenslauf als PDF.
+de	Das T-Shirt gibt es nur in ⟦L:K⟧ und ⟦XL:K⟧.
+de	Die Band hat eine neue ⟦CD:K⟧ herausgebracht.
+de	Rocky ⟦IV:C⟧ läuft heute im Fernsehen.
+de	Final Fantasy ⟦VII:C⟧ ist mein Lieblingsspiel.
+de	Napoleon ⟦III.:R⟧ war der Neffe Napoleons ⟦I.:R⟧
+de	Otto ⟦I.:R⟧ wurde 962 zum Kaiser gekrönt.
+de	Maximilian ⟦I.:R⟧ heiratete Maria von Burgund.
+de	Ein Denkmal für Friedrich ⟦II.:R⟧ steht in Berlin.
+de	Mit Karl ⟦V.:R⟧ endete eine Epoche.
+de	Der Grundstein trägt die Jahreszahl ⟦MCMXII:Y⟧.
+de	Artikel ⟦I:C⟧ des Grundgesetzes schützt die Menschenwürde.
+de	Band ⟦III:C⟧ erscheint im Herbst.
+de	Heinrich ⟦IV.:R⟧ ging nach Canossa.
+de	Königin Margrethe ⟦II.:F⟧ dankte 2024 ab.
+de	Die ⟦II.:O⟧ Bundesliga beginnt am Freitag.
+de	Er spielt in der ⟦II.:O⟧ Liga.
+de	Bei Ludwig ⟦XVI.:R⟧ war die Kasse leer.
+de	Karl ⟦III.:R⟧ ist König von Großbritannien.
+es	Felipe ⟦II:R⟧ envió la Armada Invencible.
+es	Isabel ⟦II:F⟧ reinó setenta años.
+es	Alfonso ⟦XIII:R⟧ se exilió en 1931.
+es	Alfonso ⟦X:R⟧ el Sabio escribió las Cantigas.
+es	Carlos ⟦I:R⟧ de España fue también emperador.
+es	Felipe ⟦VI:R⟧ es el rey de España.
+es	Juan Carlos ⟦I:R⟧ abdicó en 2014.
+es	El papa Juan Pablo ⟦II:R⟧ visitó México cinco veces.
+es	El papa Benedicto ⟦XVI:R⟧ renunció en 2013.
+es	El papa León ⟦XIV:R⟧ fue elegido en mayo.
+es	Juan ⟦XXIII:R⟧ convocó el concilio.
+es	Isabel ⟦I:F⟧ de Castilla financió el viaje de Colón.
+es	Juana ⟦I:F⟧ de Castilla pasó a la historia como Juana la Loca.
+es	Luis ⟦XIV:R⟧ construyó Versalles.
+es	En el siglo ⟦XXI:C⟧ todo va más rápido.
+es	La catedral es del siglo ⟦XIII:C⟧.
+es	Lee el capítulo ⟦IV:C⟧ para mañana.
+es	La ⟦II:O⟧ Guerra Mundial terminó en 1945.
+es	La ⟦II:O⟧ República se proclamó en 1931.
+es	El ⟦III:O⟧ Congreso Nacional se celebró en Madrid.
+es	La ⟦XX:O⟧ edición del festival fue un éxito.
+es	El ⟦I:O⟧ Encuentro de Jóvenes reunió a mil personas.
+es	Tiene diabetes tipo ⟦II:C⟧.
+es	El ensayo está en fase ⟦III:C⟧.
+es	Toma vitamina ⟦C:K⟧ todos los días.
+es	Envíame tu ⟦CV:K⟧ antes del viernes.
+es	¿Tienes esta camiseta en talla ⟦M:K⟧?
+es	El concilio Vaticano ⟦II:C⟧ cambió la misa.
+es	Rocky ⟦IV:C⟧ es mi película favorita.
+es	El artículo ⟦III:C⟧ de la ley habla de los plazos.
+es	La obra tiene tres actos y el acto ⟦I:C⟧ es el más largo.
+es	Fernando ⟦VII:R⟧ volvió en 1814.
+es	Carlos ⟦III:R⟧ fue el mejor alcalde de Madrid.
+es	El edificio lleva grabado el año ⟦MCMXXIX:Y⟧.
+es	Vivimos en la calle ⟦D:K⟧, número ocho.
+es	El DJ puso música hasta las seis.
+pt	Dom Pedro ⟦II:R⟧ governou o Brasil por quase cinquenta anos.
+pt	Dom Pedro ⟦I:R⟧ proclamou a independência.
+pt	Dom João ⟦VI:R⟧ chegou ao Rio em 1808.
+pt	Luís ⟦XIV:R⟧ mandou construir Versalhes.
+pt	O papa Bento ⟦XVI:R⟧ renunciou em 2013.
+pt	O papa João Paulo ⟦II:R⟧ visitou o Brasil três vezes.
+pt	O papa Leão ⟦XIV:R⟧ foi eleito em maio.
+pt	Isabel ⟦II:F⟧ reinou durante setenta anos.
+pt	Dona Maria ⟦I:F⟧ ficou conhecida como a Louca.
+pt	Dona Maria ⟦II:F⟧ subiu ao trono ainda criança.
+pt	Henrique ⟦VIII:R⟧ teve seis esposas.
+pt	No século ⟦XXI:C⟧ tudo mudou.
+pt	A igreja é do século ⟦XVIII:C⟧.
+pt	Leia o capítulo ⟦IV:C⟧ até amanhã.
+pt	A ⟦II:O⟧ Guerra Mundial acabou em 1945.
+pt	O ⟦III:O⟧ Congresso Nacional reuniu mil pessoas.
+pt	A ⟦XX:O⟧ edição da feira começa amanhã.
+pt	Ele tem diabetes tipo ⟦II:C⟧.
+pt	O remédio está na fase ⟦III:C⟧.
+pt	Tome vitamina ⟦C:K⟧ todos os dias.
+pt	Mande o seu ⟦CV:K⟧ até sexta-feira.
+pt	Você tem essa camisa no tamanho G ou ⟦M:K⟧?
+pt	O concílio Vaticano ⟦II:C⟧ mudou a missa.
+pt	Rocky ⟦IV:C⟧ passa hoje na televisão.
+pt	O artigo ⟦V:C⟧ da Constituição garante a igualdade.
+pt	Dom Sebastião ⟦I:R⟧ desapareceu em Alcácer-Quibir.
+pt	Dom Manuel ⟦I:R⟧ financiou a viagem de Cabral.
+pt	A fachada tem a data ⟦MDCCCLXXX:Y⟧ gravada.
+pt	Comprei o ⟦CD:K⟧ da banda ontem.
+it	Papa Giovanni ⟦XXIII:R⟧ convocò il concilio.
+it	Papa Giovanni Paolo ⟦II:R⟧ veniva dalla Polonia.
+it	Papa Leone ⟦XIV:R⟧ è stato eletto a maggio.
+it	Papa Benedetto ⟦XVI:R⟧ si è dimesso nel 2013.
+it	Luigi ⟦XIV:R⟧ fece costruire Versailles.
+it	Vittorio Emanuele ⟦II:R⟧ fu il primo re d'Italia.
+it	Vittorio Emanuele ⟦III:R⟧ firmò le leggi razziali.
+it	Elisabetta ⟦II:F⟧ ha regnato per settant'anni.
+it	Caterina ⟦II:F⟧ di Russia scriveva a Voltaire.
+it	Enrico ⟦VIII:R⟧ ebbe sei mogli.
+it	Federico ⟦II:R⟧ di Svevia amava la poesia.
+it	Nel secolo ⟦XXI:O⟧ tutto corre più veloce.
+it	La chiesa risale al secolo ⟦XIII:O⟧.
+it	La ⟦II:O⟧ Guerra Mondiale finì nel 1945.
+it	Il ⟦III:O⟧ Reich durò dodici anni.
+it	La ⟦XX:O⟧ edizione del festival è stata un successo.
+it	Leggete il capitolo ⟦IV:O⟧ per domani.
+it	Il concilio Vaticano ⟦II:O⟧ cambiò la messa.
+it	Ha il diabete di tipo ⟦II:C⟧.
+it	⟦I:K⟧ ragazzi sono andati al mare.
+it	⟦I:K⟧ miei amici arrivano domani.
+it	⟦I:K⟧ prezzi sono saliti ancora.
+it	Ho visto ⟦I:K⟧ Promessi Sposi a teatro.
+it	Prendi la vitamina ⟦C:K⟧ ogni mattina.
+it	Mandami il tuo ⟦CV:K⟧ entro venerdì.
+it	Hai questa maglia in taglia ⟦M:K⟧?
+it	Rocky ⟦IV:C⟧ stasera è in televisione.
+it	L'articolo ⟦III:O⟧ della Costituzione parla di uguaglianza.
+it	La lapide porta la data ⟦MCMXV:Y⟧.
+it	Umberto ⟦I:R⟧ fu ucciso a Monza.
+it	Il DJ ha suonato fino all'alba.
+zh	亨利⟦VIII:R⟧有六位妻子。
+zh	伊丽莎白⟦II:F⟧在位七十年。
+zh	路易⟦XIV:R⟧修建了凡尔赛宫。
+zh	教宗若望保禄⟦II:R⟧访问过很多国家。
+zh	请先读第⟦IV:C⟧章。
+zh	这部电影是《洛奇⟦IV:C⟧》。
+zh	我喜欢玩《最终幻想⟦VII:C⟧》。
+zh	他得了⟦II:C⟧型糖尿病。
+zh	这种药已经进入⟦III:C⟧期临床试验。
+zh	每天吃维生素⟦C:K⟧对身体好。
+zh	请把你的⟦CV:K⟧发给我。
+zh	这件衣服有⟦M:K⟧号和⟦L:K⟧号。
+zh	⟦I:K⟧ love you 是他学会的第一句英文。
+zh	查理⟦III:R⟧在五月加冕。
+en	Franklin ⟦D:K⟧. Roosevelt served four terms.
+en	The letter came from ⟦C:K⟧. S. Lewis himself.
+en	Ask Mr. ⟦L:K⟧. about the schedule.
+en	The causes of World War ⟦I:C⟧ are still debated.
+en	My great-grandfather was a pilot in World War ⟦I:C⟧.
+en	Before World War ⟦I:C⟧, ⟦I:K⟧ think nobody expected a war that long.
+en	After World War ⟦I:C⟧ the empire collapsed.
+en	Hurricane Andrew was a category ⟦V:C⟧ hurricane.
+en	The storm weakened to category ⟦I:C⟧ overnight.
+en	Phase ⟦I:C⟧ of the project ends in March.
+en	The patient has stage ⟦I:C⟧ breast cancer.
+en	It is a Grade ⟦I:C⟧ listed building.
+en	A type ⟦I:C⟧ error is a false positive.
+en	Part ⟦I:C⟧ covers the basics and part ⟦II:C⟧ the details.
+en	Volume ⟦I:C⟧ is out of print.
+en	Act ⟦I:C⟧ takes place in a garden.
+en	Book ⟦V:C⟧ is the longest one.
+en	Read chapter ⟦X:C⟧ again.
+en	Section ⟦V:C⟧ lists the side effects.
+en	Article ⟦I:C⟧ sets up Congress.
+en	Level ⟦V:C⟧ is the hardest one in the game.
+en	The Mark ⟦V:C⟧ tank arrived in 1918.
+en	Class ⟦I:C⟧ devices need no approval.
+en	In Roman numerals, ⟦V:C⟧ is five and ⟦X:C⟧ is ten.
+en	The numeral ⟦L:C⟧ means fifty.
+en	Write the capital letter ⟦I:K⟧ in the box.
+en	Her name starts with an ⟦I:K⟧.
+en	There is no ⟦I:K⟧ in team.
+en	The word "⟦I:K⟧" is always capitalised.
+en	He signed it with a big ⟦X:K⟧.
+en	Plot it on the ⟦X:K⟧ axis.
+en	Mark the right answer with an ⟦X:K⟧.
+en	They put him on an ⟦IV:K⟧ right away.
+en	The ⟦IV:K⟧ bag was almost empty.
+en	She got antibiotics through an ⟦IV:K⟧ line.
+en	After chapter ⟦IV:C⟧ ⟦I:K⟧ stopped reading.
+en	Since phase ⟦III:C⟧ ⟦I:K⟧ have barely slept.
+en	When World War ⟦II:C⟧ ended ⟦I:K⟧ was nine.
+en	By Super Bowl ⟦LVII:C⟧ ⟦I:K⟧ had stopped watching.
+en	Like Henry ⟦V:R⟧, ⟦I:K⟧ hate long speeches.
+en	Queen Anne and Queen Victoria followed Mary ⟦II:F⟧.
+en	Catherine ⟦I:F⟧ ruled Russia after Peter's death.
+en	Empress Maria Theresa was the mother of Joseph ⟦II:R⟧.
+en	Queen Christina had no heir, so Charles ⟦X:R⟧ Gustav took the throne.
+en	Juliana handed the crown to Beatrix, not to Willem ⟦I:R⟧.
+en	Queen Isabella ⟦II:F⟧ of Spain was deposed in 1868.
+en	Queen Beatrix and King Willem-Alexander are not numbered, but Wilhelmina's father was William ⟦III:R⟧.
+en	Tsarina Alexandra was married to Nicholas ⟦II:R⟧.
+en	Maria ⟦I:F⟧ of Portugal was known as the Pious.
+en	Queen Joanna ⟦I:F⟧ of Naples married four times.
+en	Generation ⟦X:K⟧ and millennials disagree about everything.
+en	Gen ⟦X:K⟧ kids came home to empty houses.
+en	Nobody calls it Twitter anymore, it's ⟦X:K⟧ now.
+vi	Thế chiến ⟦I:O⟧ kết thúc năm 1918.
+vi	Sau Thế chiến ⟦II:O⟧, nhiều nước giành độc lập.
+vi	Giáo hoàng Phaolô ⟦VI:R⟧ qua đời năm 1978.
+vi	Giáo hoàng Gioan ⟦XXIII:R⟧ triệu tập công đồng.
+vi	Học kỳ ⟦I:C⟧ kết thúc vào tháng một.
+vi	Kết quả học kỳ ⟦II:C⟧ của em tốt hơn.
+vi	Bão cấp ⟦V:C⟧ là mạnh nhất.
+vi	Viết chữ ⟦I:K⟧ hoa vào ô trống.
+vi	Bệnh nhân được truyền dịch qua đường ⟦IV:K⟧.
+it	Il canto ⟦V:O⟧ dell'Inferno parla di Paolo e Francesca.
+it	Il libro ⟦III:O⟧ è il più lungo.
+it	L'atto ⟦II:O⟧ si svolge a Venezia.
+it	Il volume ⟦I:O⟧ è esaurito.
+it	Il ⟦XX:O⟧ secolo è stato violento.
+it	Nel ⟦XV:O⟧ secolo Firenze era al centro del mondo.
+it	Il capitolo ⟦X:O⟧ spiega tutto.
+it	Pio ⟦IX:R⟧ fu l'ultimo papa re.
+it	Il Mark ⟦II:C⟧ aveva un motore più grande.
+it	Final Fantasy ⟦VII:C⟧ è il mio gioco preferito.
+fr	La ⟦IVe:O⟧ République était instable.
+fr	Le ⟦XXIe:O⟧ siècle commence en 2001.
+fr	Il est né dans le ⟦Ve:O⟧ arrondissement.
+fr	C'est le ⟦Ier:O⟧ régiment d'infanterie.
+fr	Le ⟦IIe:O⟧ Empire est tombé en 1870.
