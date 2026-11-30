@@ -50,7 +50,9 @@ class YingMusicConverter:
             fp16=self.fp16,
             diffusion_steps=self.diffusion_steps,
             length_adjust=1.0,
-            inference_cfg_rate=0.7,
+            # How hard the reference's timbre is pushed. On a Tsumugi A/B (2026-11-30) 1.0 came closest
+            # to her (CAM++ 0.83 against 0.80 at the vendor's 0.7) with no more lyric errors; 0.4 had more.
+            inference_cfg_rate=1.0,
             f0_condition=True,
             semi_tone_shift=None,
         )
