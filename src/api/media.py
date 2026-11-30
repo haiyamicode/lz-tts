@@ -111,6 +111,20 @@ class MusicRequest(BaseModel):
         return self
 
 
+class MusicRevoiceRequest(BaseModel):
+    """A staged song's second step, ``generate-music`` with ``stage: "revoice"``: the song its first step
+    rendered (no ``reference_url``), its lead vocal re-voiced toward ``reference_url``. Each step is a task
+    of its own, so other jobs take turns on the GPU between them. On a Taskflow lease the song is
+    ``song_artifact_id``, the first step's artifact; the worker downloads it and sends ``song_path``.
+    """
+
+    model_config = {"extra": "forbid"}
+
+    stage: Literal["revoice"]
+    song_path: str = Field(min_length=1)
+    reference_url: str = Field(min_length=1)
+
+
 class VideogenPinnedFrame(BaseModel):
     """A guide image pinned ``seconds`` into the clip (an anchor the render passes through)."""
 

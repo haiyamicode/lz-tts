@@ -76,6 +76,15 @@ class GenerateBody(BaseModel):
     job_id: str | None = None
 
 
+class RevoiceBody(BaseModel):
+    """A staged song's second step: the song its first step rendered, re-voiced toward the reference."""
+
+    song_path: str
+    reference_path: str
+    output_dir: str
+    job_id: str | None = None
+
+
 class H3Body(BaseModel):
     job_id: str
     payload: dict[str, Any]
@@ -153,6 +162,21 @@ def generate(body: GenerateBody) -> dict[str, Any]:
         except ValueError as exc:
             raise RequestError(str(exc)) from exc
     return {"path": str(result.path), "seed": result.seed, "mode": result.mode}
+
+
+def revoice(body: RevoiceBody) -> dict[str, Any]:
+    _require("music")
+    song, reference = Path(body.song_path), Path(body.reference_path)
+    for name, path in (("song_path", song), ("reference_path", reference)):
+        if not path.is_file():
+            raise RequestError(f"{name} is not a file")
+    with _gpu_lock, progress.job(body.job_id), _cancellable(body.job_id):
+        _release_h3()
+        try:
+            result = _pipeline.revoice(song, reference, Path(body.output_dir))
+        except ValueError as exc:
+            raise RequestError(str(exc)) from exc
+    return {"path": str(result.path), "mode": result.mode}
 
 
 @contextlib.contextmanager
@@ -236,6 +260,7 @@ def _operation(model: type[BaseModel], run) -> channel.Operation:
 
 OPERATIONS: dict[str, channel.Operation] = {
     "generate": _operation(GenerateBody, generate),
+    "revoice": _operation(RevoiceBody, revoice),
     "videogen": _operation(H3Body, lambda body: _run_h3("videogen", body)),
     "lipsync": _operation(H3Body, lambda body: _run_h3("lipsync", body)),
     "imagegen": _operation(H3Body, lambda body: _run_h3("imagegen", body)),

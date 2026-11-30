@@ -5,7 +5,9 @@ Instrumental: YuE2 renders the song from section tags alone, and BS-RoFormer's
 accompaniment (the mix less any vocal that slipped in) is the result.
 With a reference: YuE2 renders the song, BS-RoFormer splits the lead vocal
 from the rest, YingMusic-SVC re-voices the vocal toward the reference, and the
-converted vocal is mixed back over the accompaniment.
+converted vocal is mixed back over the accompaniment. A staged job does that in two
+steps, each a task of its own so other jobs take turns between them: the song
+(no reference), then ``revoice`` on the song it rendered.
 """
 
 from __future__ import annotations
@@ -35,7 +37,7 @@ PEAK_CEILING = 0.98
 @dataclass
 class RenderResult:
     path: Path
-    seed: int
+    seed: int | None  # None for a revoice, which renders no song of its own
     mode: str  # "prompt" (YuE2 only), "clone" (YuE2 + YingMusic-SVC) or "instrumental" (YuE2 + BS-RoFormer)
 
 
@@ -149,20 +151,35 @@ class MusicPipeline:
                 print(f"[timing] separate: {time.monotonic() - started:.1f}s", flush=True)
                 final = write_accompaniment(accompaniment, output_dir / f"song-{seed}.wav")
                 return RenderResult(path=final, seed=seed, mode="instrumental")
+            final = output_dir / f"song-{seed}.wav"
             if reference_path is None:
-                final = output_dir / f"song-{seed}.wav"
                 shutil.move(str(song_path), final)
                 return RenderResult(path=final, seed=seed, mode="prompt")
-
-            self._activate("voice")
-            started = time.monotonic()
-            vocal, accompaniment = self.separator.split(song_path)
-            print(f"[timing] separate: {time.monotonic() - started:.1f}s", flush=True)
-            cancel.check()
-            started = time.monotonic()
-            vocal_path = work / "vocal.wav"
-            sf.write(str(vocal_path), vocal.T, SAMPLE_RATE, subtype="FLOAT")
-            converted = self.converter.convert(vocal_path, reference_path, work / "converted.wav")
-            print(f"[timing] convert: {time.monotonic() - started:.1f}s", flush=True)
-            final = mix_over_accompaniment(converted, accompaniment, output_dir / f"song-{seed}.wav")
+            self._revoice(song_path, reference_path, work, final)
             return RenderResult(path=final, seed=seed, mode="clone")
+
+    def revoice(self, song_path: Path, reference_path: Path, output_dir: Path) -> RenderResult:
+        """A song already rendered (a staged job's first step), its lead vocal re-voiced toward the reference."""
+        output_dir = Path(output_dir)
+        output_dir.mkdir(parents=True, exist_ok=True)
+        with self._lock, tempfile.TemporaryDirectory(prefix="revoice-", dir=output_dir) as work_dir:
+            progress.report("preparing")
+            self._activate("voice")
+            progress.report("rendering")
+            final = self._revoice(Path(song_path), reference_path, Path(work_dir), output_dir / "song.wav")
+            progress.report("finishing")
+            return RenderResult(path=final, seed=None, mode="clone")
+
+    def _revoice(self, song_path: Path, reference_path: Path, work: Path, final: Path) -> Path:
+        """BS-RoFormer splits the lead vocal off, YingMusic-SVC converts it, and it goes back over the rest."""
+        self._activate("voice")
+        started = time.monotonic()
+        vocal, accompaniment = self.separator.split(song_path)
+        print(f"[timing] separate: {time.monotonic() - started:.1f}s", flush=True)
+        cancel.check()
+        started = time.monotonic()
+        vocal_path = work / "vocal.wav"
+        sf.write(str(vocal_path), vocal.T, SAMPLE_RATE, subtype="FLOAT")
+        converted = self.converter.convert(vocal_path, reference_path, work / "converted.wav")
+        print(f"[timing] convert: {time.monotonic() - started:.1f}s", flush=True)
+        return mix_over_accompaniment(converted, accompaniment, final)
