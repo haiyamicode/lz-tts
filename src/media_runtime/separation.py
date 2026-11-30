@@ -12,6 +12,7 @@ import argparse
 import contextlib
 import sys
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 import librosa
@@ -79,13 +80,18 @@ class VocalSeparator:
         self._model = None
         self._config = None
 
-    def split(self, audio_path: str | Path) -> tuple[np.ndarray, np.ndarray]:
-        """Return (vocal, accompaniment), both float32 (2, samples) at 44.1 kHz."""
+    def split(
+        self, audio_path: str | Path, on_progress: Callable[[int, int], None] | None = None
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Return (vocal, accompaniment), both float32 (2, samples) at 44.1 kHz.
+        ``on_progress(samples, total)`` is told how much of the mix is through the model."""
         self.load()
         with _vendor_imports():
-            return self._split(audio_path)
+            return self._split(audio_path, on_progress)
 
-    def _split(self, audio_path: str | Path) -> tuple[np.ndarray, np.ndarray]:
+    def _split(
+        self, audio_path: str | Path, on_progress: Callable[[int, int], None] | None
+    ) -> tuple[np.ndarray, np.ndarray]:
         from utils.audio_utils import denormalize_audio, normalize_audio
         from utils.model_utils import demix
 
@@ -100,7 +106,8 @@ class VocalSeparator:
             mix, norm_params = normalize_audio(mix)
 
         with self._lock, torch.no_grad():
-            stems = demix(config, self._model, mix, torch.device(self.device), model_type="bs_roformer", pbar=False)
+            stems = demix(config, self._model, mix, torch.device(self.device), model_type="bs_roformer", pbar=False,
+                          on_progress=on_progress)
         vocal = stems["vocals"]
         if normalized:
             vocal = denormalize_audio(vocal, norm_params)

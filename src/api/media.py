@@ -99,9 +99,14 @@ class MusicRequest(BaseModel):
         default=None, description="max_tokens caps the song length at about 25 tokens per second"
     )
     reference_url: str | None = None
+    stage: Literal["song"] | None = Field(
+        default=None, description="A staged song's first step: the song alone, which its revoice step re-voices"
+    )
 
     @model_validator(mode="after")
     def _abc_needs_plan(self) -> "MusicRequest":
+        if self.stage == "song" and self.reference_url:
+            raise ValueError("a staged song's first step has no reference; its revoice step takes it")
         if self.abc is not None and self.cot == "off":
             raise ValueError("abc needs cot 'melody' or 'full'")
         if not self.instrumental and self.lyrics is None:
@@ -109,6 +114,20 @@ class MusicRequest(BaseModel):
         if self.instrumental and self.reference_url:
             raise ValueError("an instrumental has no vocal to re-voice; drop reference_url")
         return self
+
+
+class MusicRevoiceRequest(BaseModel):
+    """A staged song's second step, ``generate-music`` with ``stage: "revoice"``: the song its first step
+    rendered (no ``reference_url``), its lead vocal re-voiced toward ``reference_url``. Each step is a task
+    of its own, so other jobs take turns on the GPU between them. On a Taskflow lease the song is
+    ``song_artifact_id``, the first step's artifact; the worker downloads it and sends ``song_path``.
+    """
+
+    model_config = {"extra": "forbid"}
+
+    stage: Literal["revoice"]
+    song_path: str = Field(min_length=1)
+    reference_url: str = Field(min_length=1)
 
 
 class VideogenPinnedFrame(BaseModel):

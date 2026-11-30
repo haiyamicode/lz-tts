@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 
 import torch
@@ -72,8 +73,15 @@ class YingMusicConverter:
         self._bundle = None
         self._mi = None
 
-    def convert(self, source_path: str | Path, reference_path: str | Path, out_path: str | Path) -> Path:
-        """Re-voice the vocal at ``source_path`` with the timbre of ``reference_path``; writes ``out_path`` (WAV, 44.1 kHz mono)."""
+    def convert(
+        self,
+        source_path: str | Path,
+        reference_path: str | Path,
+        out_path: str | Path,
+        on_progress: Callable[[float, int], None] | None = None,
+    ) -> Path:
+        """Re-voice the vocal at ``source_path`` with the timbre of ``reference_path``; writes ``out_path`` (WAV, 44.1 kHz mono).
+        ``on_progress(frames, total)`` is told how much of the vocal is converted, from 0 once its conditioning is ready."""
         self.load()
         out_path = Path(out_path)
         with self._lock, tempfile.TemporaryDirectory(prefix="ymsvc-") as scratch:
@@ -84,7 +92,7 @@ class YingMusicConverter:
                 expname="vc",
                 uuid=uuid.uuid4().hex,
             )
-            produced = self._mi.run_inference(args, self._bundle, device=torch.device(self.device))
+            produced = self._mi.run_inference(args, self._bundle, device=torch.device(self.device), on_progress=on_progress)
             out_path.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(produced, out_path)
         return out_path

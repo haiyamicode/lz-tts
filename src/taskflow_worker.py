@@ -757,7 +757,7 @@ class _LeaseWork:
 
 async def _stage_lease_inputs(taskflow: TaskflowWorker, work: _LeaseWork) -> _LeaseWork:
     """A videogen chain part or chain decode names its latents by artifact id, a staged lipsync's chunk /
-    assemble task its earlier stages' files; the media runtime reads files, so they are downloaded
+    assemble task and a staged song's revoice its earlier stages' files; the media runtime reads files, so they are downloaded
     through the lease and the request names their paths."""
     from .api.media import VideogenChain  # pylint: disable=import-outside-toplevel
 
@@ -789,6 +789,10 @@ async def _stage_lease_inputs(taskflow: TaskflowWorker, work: _LeaseWork) -> _Le
             wanted.update({f"chunk{index}": artifact_id for index, artifact_id in enumerate(ids)})
         request = {key: value for key, value in request.items()
                    if key not in ("state_artifact_id", "boundary_artifact_id", "audio_artifact_id", "chunk_artifact_ids")}
+    elif work.task_type == "generate-music" and request.get("stage") == "revoice":
+        # A staged song's revoice: the song its first step rendered.
+        wanted = {"song_path": request.get("song_artifact_id")}
+        request = {key: value for key, value in request.items() if key != "song_artifact_id"}
     else:
         return work
     wanted = {name: artifact_id for name, artifact_id in wanted.items() if artifact_id}
@@ -821,6 +825,7 @@ _STAGED_SUFFIXES = {
     "state_path": ".tar",
     "boundary_path": ".png",
     "audio_path": ".audio",
+    "song_path": ".wav",
 }
 
 

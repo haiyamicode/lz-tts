@@ -11,7 +11,7 @@ import torch.nn as nn
 from ml_collections import ConfigDict
 from torch.optim import Adam, AdamW, SGD, RAdam, RMSprop
 from tqdm.auto import tqdm
-from typing import Dict, List, Tuple, Any, Union, Optional
+from typing import Callable, Dict, List, Tuple, Any, Union, Optional
 import loralib as lora
 from .muon import SingleDeviceMuonWithAuxAdam
 import torch.distributed as dist
@@ -22,7 +22,8 @@ def demix(
     mix: torch.Tensor,
     device: torch.device,
     model_type: str,
-    pbar: bool = False
+    pbar: bool = False,
+    on_progress: Optional[Callable[[int, int], None]] = None,
 ) -> Union[Dict[str, np.ndarray], np.ndarray]:
     """
     Perform audio source separation with a given model.
@@ -138,6 +139,9 @@ def demix(
 
                     batch_data.clear()
                     batch_locations.clear()
+                    # lz-tts: the samples covered so far, of the mix's (and a place to stop a cancelled job).
+                    if on_progress is not None:
+                        on_progress(min(i, mix.shape[1]), mix.shape[1])
 
                 if progress_bar:
                     progress_bar.update(step)

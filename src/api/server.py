@@ -75,6 +75,7 @@ from .media import (
     MediaInputError,
     MediaRuntime,
     MusicRequest,
+    MusicRevoiceRequest,
     VideogenChainDecodeRequest,
     VideogenRequest,
     fetch_reference,
@@ -1655,9 +1656,9 @@ def _media_scratch_dir(prefix: str) -> Path:
 
 
 def _clear_media_scratch() -> None:
-    """Drops what the runtime rendered before this one. Called with the child stopped, so nothing
-    is rendering and nothing is waiting to be uploaded; a render the API died on is a whole video
-    that would otherwise sit on the disk for good."""
+    """Drops what an earlier process left: renders it died on (a whole video would otherwise sit on
+    the disk for good) and inputs it staged. Called once as the process starts, before it takes a job,
+    so nothing in it is rendering, staged or waiting to be uploaded."""
     shutil.rmtree(_media_scratch_root(), ignore_errors=True)
 
 
@@ -5821,7 +5822,6 @@ async def _load_media_engine() -> None:
         # A reload replaces the child: stop the old one, then wait for the new one's models to load.
         # Stopping waits for it to leave, which is not the event loop's to wait for.
         await asyncio.to_thread(runtime.stop)
-        await asyncio.to_thread(_clear_media_scratch)
         await runtime.ensure_ready()
 
 
@@ -6090,6 +6090,8 @@ async def _start_inference_runtime(config: ServerConfig) -> None:
             _LOGGER.info("Transcribe backend disabled")
 
         if _engine_enabled("media"):
+            # Once per process, before any job: a reload mid-run would take the files of jobs in flight.
+            await asyncio.to_thread(_clear_media_scratch)
             if "media" not in _deferred_engines and _residency is None:
                 startup_tasks.append(asyncio.create_task(_run_engine_loader("media", _load_media_engine)))
         else:
@@ -7036,17 +7038,23 @@ class LzTtsInferenceSession:
         progress: ProgressSink | None = None,
         cancelled: asyncio.Event | None = None,
     ) -> InferenceResult:
-        """YuE2 song from the style and lyrics; with ``reference_url``, the vocal is re-voiced by YingMusic-SVC."""
+        """YuE2 song from the style and lyrics; with ``reference_url``, the vocal is re-voiced by YingMusic-SVC.
+        A staged song's ``revoice`` step re-voices the song its first step rendered (:class:`MusicRevoiceRequest`)."""
         config = _server_config.media
         if not config.music:
             raise InferenceOperationError(503, "generate-music is not enabled on this worker")
-        request = MusicRequest.model_validate(request_data)
-        body: dict[str, Any] = request.model_dump(exclude={"reference_url"}, exclude_none=True)
+        request: MusicRequest | MusicRevoiceRequest
+        if request_data.get("stage") == "revoice":
+            request = MusicRevoiceRequest.model_validate(request_data)
+            _check_staged_paths(request)
+            command, body = "revoice", {"song_path": request.song_path}
+        else:
+            request = MusicRequest.model_validate(request_data)
+            command, body = "generate", request.model_dump(exclude={"reference_url", "stage"}, exclude_none=True)
         job_id = f"generate-music-{uuid.uuid4().hex}"
         body["job_id"] = job_id
         if progress is not None:
             progress("preparing", None, None)
-        # Loading the runtime clears the scratch, so the job's own goes in once it is up.
         await _await_engine_ready("media")
         # The song stays the file the runtime wrote; the scratch goes when the result is released.
         scratch = _media_scratch_dir("generate-music")
@@ -7056,7 +7064,7 @@ class LzTtsInferenceSession:
                 body["reference_path"] = str(await fetch_reference(request.reference_url, scratch / "reference"))
             with listening_for_progress(job_id, progress):
                 produced = await _ensure_media_runtime().request(
-                    "generate", body, config.music_timeout_seconds, cancelled
+                    command, body, config.music_timeout_seconds, cancelled
                 )
         except BaseException:
             shutil.rmtree(scratch, ignore_errors=True)
@@ -7065,7 +7073,7 @@ class LzTtsInferenceSession:
             kind="audio",
             content_type="audio/wav",
             file=ResultFile("audio/wav", path=Path(produced["path"])),
-            data={"seed": produced["seed"], "mode": produced["mode"]},
+            data={key: produced[key] for key in ("seed", "mode") if key in produced},
             scratch=scratch,
         )
 
@@ -7116,7 +7124,6 @@ class LzTtsInferenceSession:
             timeout *= math.ceil(request.duration_seconds / 9)
         if progress is not None:
             progress("preparing", None, None)
-        # Loading the runtime clears the scratch, so the job's own goes in once it is up.
         await _await_engine_ready("media")
         # The render stays the file the runtime wrote; the scratch goes when the result is released.
         scratch = _media_scratch_dir(operation)
@@ -7196,12 +7203,12 @@ def _without_finishing(progress: ProgressSink) -> ProgressSink:
 
 
 def _check_staged_paths(request: BaseModel) -> None:
-    """Input paths are the worker's own lease downloads (a videogen ``chain``, a staged lipsync's earlier
-    stages), in the media scratch; a caller's path anywhere else is refused."""
+    """Input paths are the worker's own lease downloads (a videogen ``chain``, a staged lipsync's or song's
+    earlier stages), in the media scratch; a caller's path anywhere else is refused."""
     root = _media_scratch_root().resolve()
     paths = [
         getattr(request, name, None)
-        for name in ("continue_latent_path", "chain_reference_latent_path", "state_path", "boundary_path")
+        for name in ("continue_latent_path", "chain_reference_latent_path", "state_path", "boundary_path", "song_path")
     ]
     paths += list(getattr(request, "latent_paths", None) or [])
     paths += list(getattr(request, "chunk_paths", None) or [])
