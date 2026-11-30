@@ -99,9 +99,14 @@ class MusicRequest(BaseModel):
         default=None, description="max_tokens caps the song length at about 25 tokens per second"
     )
     reference_url: str | None = None
+    stage: Literal["song"] | None = Field(
+        default=None, description="A staged song's first step: the song alone, which its revoice step re-voices"
+    )
 
     @model_validator(mode="after")
     def _abc_needs_plan(self) -> "MusicRequest":
+        if self.stage == "song" and self.reference_url:
+            raise ValueError("a staged song's first step has no reference; its revoice step takes it")
         if self.abc is not None and self.cot == "off":
             raise ValueError("abc needs cot 'melody' or 'full'")
         if not self.instrumental and self.lyrics is None:

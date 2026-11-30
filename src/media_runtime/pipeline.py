@@ -12,6 +12,7 @@ steps, each a task of its own so other jobs take turns between them: the song
 
 from __future__ import annotations
 
+import contextlib
 import gc
 import shutil
 import tempfile
@@ -32,6 +33,36 @@ from song import SongRequest, YuE2Song
 from voice_convert import YingMusicConverter
 
 PEAK_CEILING = 0.98
+
+# What the steps around YuE2 take on the 3090 that renders songs (2026-11-30, a 46 s and a 183 s
+# song), so a job's progress moves with its time (progress.Timeline); YuE2's own are in song.py.
+#: A model group onto the GPU, the one before it off (the workers' logs: song 20-33 s, voice 21.5 s, split 5-6 s).
+GROUP_LOAD_SECONDS = {"song": 23.0, "voice": 21.5, "split": 6.0}
+SPLITTING = "split"
+CONVERTING = "convert"
+MIXING = "mix"
+
+
+def revoice_seconds(song_seconds: float) -> dict[str, float]:
+    """What re-voicing a song this long should take, step by step."""
+    return {
+        # BS-RoFormer: the song read in, then 0.09-0.11 s a second of it (5.1 s, 16.9 s).
+        SPLITTING: 2.0 + 0.1 * song_seconds,
+        # YingMusic-SVC: its conditioning (1 s), then 0.7 s a second of vocal (31.7 s, 132 s).
+        CONVERTING: 1.0 + 0.7 * song_seconds,
+        MIXING: 0.1 + 0.003 * song_seconds,
+    }
+
+
+def _counted(timeline: progress.Timeline, phase: str):
+    """A progress callback (done, total) moving ``phase``, where a cancel stops the work too."""
+
+    def report(done: float, total: float) -> None:
+        cancel.check()
+        if total:
+            timeline.advance(phase, done / total)
+
+    return report
 
 
 @dataclass
@@ -101,28 +132,33 @@ class MusicPipeline:
         with self._lock:
             self._activate(None)
 
-    def _activate(self, group: str | None) -> None:
+    def _activate(self, group: str | None, timeline: progress.Timeline | None = None) -> None:
         if self._resident == group:
             return
-        if self._resident == "song":
-            self.song.unload()
-        elif self._resident in ("voice", "split"):
-            self.separator.unload()
-            self.converter.unload()
-        self._resident = None
-        gc.collect()
-        torch.cuda.empty_cache()
-        if group is None:
-            return
-        started = time.monotonic()
-        if group == "song":
-            self.song.load()
-        else:
-            self.separator.load()
-            if group == "voice":
-                self.converter.load()
-        self._resident = group
-        print(f"[timing] load {group}: {time.monotonic() - started:.1f}s", flush=True)
+        with timeline.phase(f"load {group}", timed=True) if timeline and group else contextlib.nullcontext():
+            if self._resident == "song":
+                self.song.unload()
+            elif self._resident in ("voice", "split"):
+                self.separator.unload()
+                self.converter.unload()
+            self._resident = None
+            gc.collect()
+            torch.cuda.empty_cache()
+            if group is None:
+                return
+            started = time.monotonic()
+            if group == "song":
+                self.song.load()
+            else:
+                self.separator.load()
+                if group == "voice":
+                    self.converter.load()
+            self._resident = group
+            print(f"[timing] load {group}: {time.monotonic() - started:.1f}s", flush=True)
+
+    def _loads(self, group: str) -> list[tuple[str, float]]:
+        """The phase of loading ``group``, unless it is resident."""
+        return [] if group == self._resident else [(f"load {group}", GROUP_LOAD_SECONDS[group])]
 
     def render(
         self,
@@ -135,51 +171,76 @@ class MusicPipeline:
         output_dir.mkdir(parents=True, exist_ok=True)
         with self._lock, tempfile.TemporaryDirectory(prefix="music-", dir=output_dir) as work_dir:
             work = Path(work_dir)
-            progress.report("preparing")
-            self._activate("song")
+            # The steps after the song, laid out for a song as long as it should come to.
+            if instrumental:
+                then = ("split",)
+                after = lambda seconds: {SPLITTING: revoice_seconds(seconds)[SPLITTING]}  # noqa: E731
+            elif reference_path is not None:
+                then = ("voice",)
+                after = revoice_seconds
+            else:
+                then, after = (), lambda seconds: {}  # noqa: E731
+            song_seconds = YuE2Song.estimate(request)[1]
+            timeline = progress.Timeline(
+                [
+                    *self._loads("song"),
+                    *YuE2Song.phases(request),
+                    # After the song, its group always gives way to the next.
+                    *((f"load {group}", GROUP_LOAD_SECONDS[group]) for group in then),
+                    *after(song_seconds).items(),
+                ]
+            )
+            self._activate("song", timeline)
             started = time.monotonic()
-            # YuE2 writes the whole song in one pass, so the stages are the progress there is.
-            progress.report("rendering")
-            song_path, seed = self.song.generate(request, work / "song.wav")
+            song_path, seed = self.song.generate(request, work / "song.wav", timeline=timeline, after=after)
             print(f"[timing] yue2 generate: {time.monotonic() - started:.1f}s", flush=True)
-            progress.report("finishing")
             cancel.check()
             if instrumental:
-                self._activate("split")
+                self._activate("split", timeline)
                 started = time.monotonic()
-                _, accompaniment = self.separator.split(song_path)
+                with timeline.phase(SPLITTING):
+                    _, accompaniment = self.separator.split(song_path, on_progress=_counted(timeline, SPLITTING))
                 print(f"[timing] separate: {time.monotonic() - started:.1f}s", flush=True)
                 final = write_accompaniment(accompaniment, output_dir / f"song-{seed}.wav")
+                timeline.finish()
                 return RenderResult(path=final, seed=seed, mode="instrumental")
             final = output_dir / f"song-{seed}.wav"
             if reference_path is None:
                 shutil.move(str(song_path), final)
+                timeline.finish()
                 return RenderResult(path=final, seed=seed, mode="prompt")
-            self._revoice(song_path, reference_path, work, final)
+            self._revoice(song_path, reference_path, work, final, timeline)
+            timeline.finish()
             return RenderResult(path=final, seed=seed, mode="clone")
 
     def revoice(self, song_path: Path, reference_path: Path, output_dir: Path) -> RenderResult:
         """A song already rendered (a staged job's first step), its lead vocal re-voiced toward the reference."""
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
+        song_path = Path(song_path)
         with self._lock, tempfile.TemporaryDirectory(prefix="revoice-", dir=output_dir) as work_dir:
-            progress.report("preparing")
-            self._activate("voice")
-            progress.report("rendering")
-            final = self._revoice(Path(song_path), reference_path, Path(work_dir), output_dir / "song.wav")
-            progress.report("finishing")
+            seconds = sf.info(str(song_path)).duration
+            timeline = progress.Timeline([*self._loads("voice"), *revoice_seconds(seconds).items()])
+            final = self._revoice(song_path, reference_path, Path(work_dir), output_dir / "song.wav", timeline)
+            timeline.finish()
             return RenderResult(path=final, seed=None, mode="clone")
 
-    def _revoice(self, song_path: Path, reference_path: Path, work: Path, final: Path) -> Path:
+    def _revoice(
+        self, song_path: Path, reference_path: Path, work: Path, final: Path, timeline: progress.Timeline
+    ) -> Path:
         """BS-RoFormer splits the lead vocal off, YingMusic-SVC converts it, and it goes back over the rest."""
-        self._activate("voice")
+        self._activate("voice", timeline)
         started = time.monotonic()
-        vocal, accompaniment = self.separator.split(song_path)
+        with timeline.phase(SPLITTING):
+            vocal, accompaniment = self.separator.split(song_path, on_progress=_counted(timeline, SPLITTING))
         print(f"[timing] separate: {time.monotonic() - started:.1f}s", flush=True)
-        cancel.check()
         started = time.monotonic()
-        vocal_path = work / "vocal.wav"
-        sf.write(str(vocal_path), vocal.T, SAMPLE_RATE, subtype="FLOAT")
-        converted = self.converter.convert(vocal_path, reference_path, work / "converted.wav")
+        with timeline.phase(CONVERTING):
+            vocal_path = work / "vocal.wav"
+            sf.write(str(vocal_path), vocal.T, SAMPLE_RATE, subtype="FLOAT")
+            converted = self.converter.convert(
+                vocal_path, reference_path, work / "converted.wav", on_progress=_counted(timeline, CONVERTING)
+            )
         print(f"[timing] convert: {time.monotonic() - started:.1f}s", flush=True)
-        return mix_over_accompaniment(converted, accompaniment, final)
+        with timeline.phase(MIXING, timed=True):
+            return mix_over_accompaniment(converted, accompaniment, final)

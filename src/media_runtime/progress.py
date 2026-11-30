@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import threading
+import time
 from collections.abc import Iterator
 from typing import Any, Literal
 
@@ -192,3 +193,122 @@ def step(value: int, maximum: int) -> None:
         return
     current.units = units
     current.report("rendering", units, chunks * CHUNK_UNITS)
+
+
+#: A job reported as a :class:`Timeline` is counted in thousandths of it.
+TIMELINE_UNITS = 1000
+#: How far into a phase that only its clock measures the job goes before that phase is over: one
+#: that runs long holds there rather than taking the next phase's ground.
+TIMED_HOLD = 0.95
+#: How often a phase measured by its clock moves, seconds.
+TIMED_TICK = 0.5
+
+
+class Timeline:
+    """A job of several phases, reported as one count from 0 to the whole that moves with the time
+    the job takes: each phase is laid out by the seconds it is expected to take, so a minute of
+    model loading moves the job as far as a minute of rendering.
+
+    A phase that counts its own work (tokens, sampler steps, chunks) moves by the share of it done
+    (:meth:`advance`); one that can't (a model load, a pass with nothing to count) moves with its
+    clock against what it should take (``timed``), holding just short of its end until it is over.
+    What a phase is expected to take can be revised once the job knows better (:meth:`expect`, e.g.
+    a song's length from its planned score): the work still to do is laid out again over what is
+    left, so the count never goes back and never jumps.
+    """
+
+    def __init__(self, phases: "list[tuple[str, float]]"):
+        self._lock = threading.RLock()
+        self._expected = dict(phases)
+        self._order = [name for name, _ in phases]
+        #: Where each phase not yet over sits: its start, its share, and the fraction of it done at its start.
+        self._spans: dict[str, tuple[float, float, float]] = {}
+        self._current: str | None = None
+        self._done = 0.0  # fraction of the current phase done
+        self._reached = 0.0
+        self._sent = -1
+        self._lay_out()
+
+    def expect(self, seconds: "dict[str, float]") -> None:
+        """What phases (the current one or ones to come) are now expected to take, in all."""
+        with self._lock:
+            for name, value in seconds.items():
+                if name in self._expected:
+                    self._expected[name] = max(0.0, value)
+            self._lay_out()
+
+    def finish(self) -> None:
+        """The job's work is done; what is left (handing the result back) is its finishing."""
+        with self._lock:
+            self._reached = 1.0
+            self._sent = TIMELINE_UNITS
+        with _LOCK:
+            current = _CURRENT
+        if current is not None:
+            current.report("finishing", TIMELINE_UNITS, TIMELINE_UNITS)
+
+    @contextlib.contextmanager
+    def phase(self, name: str, timed: bool = False) -> Iterator[None]:
+        """The job is in phase ``name`` while inside; at the end it has reached the phase's end.
+        ``timed``: nothing in it is counted, so its clock moves it."""
+        with self._lock:
+            self._current, self._done = name, 0.0
+            self._lay_out()
+        stop = threading.Event()
+        ticker = None
+        if timed:
+            ticker = threading.Thread(target=self._tick, args=(name, stop), name=f"timeline-{name}", daemon=True)
+            ticker.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            if ticker is not None:
+                ticker.join()
+        self.advance(name, 1.0)
+
+    def advance(self, name: str, fraction: float) -> None:
+        """Phase ``name`` is ``fraction`` (0 to 1) done."""
+        with self._lock:
+            if name != self._current or name not in self._spans:
+                return
+            fraction = min(1.0, max(self._done, fraction))
+            self._done = fraction
+            start, share, base = self._spans[name]
+            position = start + share * ((fraction - base) / (1.0 - base) if base < 1.0 else 1.0)
+            self._reach(position)
+
+    def _tick(self, name: str, stop: threading.Event) -> None:
+        started = time.monotonic()
+        expected = self._expected.get(name) or 0.0
+        while not stop.wait(TIMED_TICK):
+            if expected > 0:
+                self.advance(name, min(TIMED_HOLD, (time.monotonic() - started) / expected))
+
+    def _lay_out(self) -> None:
+        """The work still to do (what is left of the current phase, then those to come), laid out
+        over what is left of the count by the seconds it should take."""
+        names = self._order
+        first = names.index(self._current) if self._current in names else 0
+        rest = names[first:]
+        seconds = {
+            name: self._expected[name] * ((1.0 - self._done) if name == self._current else 1.0) for name in rest
+        }
+        total = sum(seconds.values())
+        start, room = self._reached, 1.0 - self._reached
+        self._spans = {}
+        for name in rest:
+            share = room * (seconds[name] / total if total > 0 else 1.0 / len(rest))
+            self._spans[name] = (start, share, self._done if name == self._current else 0.0)
+            start += share
+
+    def _reach(self, position: float) -> None:
+        self._reached = max(self._reached, min(1.0, position))
+        units = int(self._reached * TIMELINE_UNITS)
+        if units <= self._sent:
+            return
+        self._sent = units
+        with _LOCK:
+            current = _CURRENT
+        if current is not None:
+            current.report("rendering", units, TIMELINE_UNITS)

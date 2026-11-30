@@ -7050,7 +7050,7 @@ class LzTtsInferenceSession:
             command, body = "revoice", {"song_path": request.song_path}
         else:
             request = MusicRequest.model_validate(request_data)
-            command, body = "generate", request.model_dump(exclude={"reference_url"}, exclude_none=True)
+            command, body = "generate", request.model_dump(exclude={"reference_url", "stage"}, exclude_none=True)
         job_id = f"generate-music-{uuid.uuid4().hex}"
         body["job_id"] = job_id
         if progress is not None:

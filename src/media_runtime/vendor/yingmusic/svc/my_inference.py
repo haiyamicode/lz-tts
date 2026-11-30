@@ -161,7 +161,9 @@ def load_models_api(args, device=torch.device("cuda")):
 
 
 @torch.no_grad()
-def run_inference(args, model_bundle, device=torch.device("cuda")):
+def run_inference(args, model_bundle, device=torch.device("cuda"), on_progress=None):
+    """lz-tts: ``on_progress(frames, total)`` is told how much of the converted vocal is done, from 0 once
+    its conditioning is ready, through every diffusion step of every chunk."""
 
     dit_config_path = args.config
     config = yaml.safe_load(open(dit_config_path, "r"))
@@ -288,8 +290,16 @@ def run_inference(args, model_bundle, device=torch.device("cuda")):
     processed_frames = 0
     generated_wave_chunks = []
     # generate chunk by chunk and stream the output
+    total_frames = cond.size(1)
+    if on_progress is not None:
+        on_progress(0, total_frames)
     while processed_frames < cond.size(1):
         chunk_cond = cond[:, processed_frames:processed_frames + max_source_window]
+        if on_progress is not None:
+            def on_step(step, steps, done=processed_frames, frames=chunk_cond.size(1)):
+                on_progress(min(total_frames, done + frames * step / steps), total_frames)
+        else:
+            on_step = None
         is_last_chunk = processed_frames + max_source_window >= cond.size(1)
         cat_condition = torch.cat([prompt_condition, chunk_cond], dim=1)
         # use_style_residual
@@ -303,7 +313,8 @@ def run_inference(args, model_bundle, device=torch.device("cuda")):
             vc_target = model.cfm.inference(cat_condition,
                                                        torch.LongTensor([cat_condition.size(1)]).to(mel2.device),
                                                        mel2, style2, None, diffusion_steps,
-                                                       inference_cfg_rate=inference_cfg_rate, style_r=cat_style_cond)
+                                                       inference_cfg_rate=inference_cfg_rate, style_r=cat_style_cond,
+                                                       on_step=on_step)
 
             vc_target = vc_target[:, :, mel2.size(-1):]
         vc_wave = vocoder_fn(vc_target.float()).squeeze()
