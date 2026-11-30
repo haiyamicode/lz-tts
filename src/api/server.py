@@ -7044,15 +7044,16 @@ class LzTtsInferenceSession:
         body: dict[str, Any] = request.model_dump(exclude={"reference_url"}, exclude_none=True)
         job_id = f"generate-music-{uuid.uuid4().hex}"
         body["job_id"] = job_id
+        if progress is not None:
+            progress("preparing", None, None)
+        # Loading the runtime clears the scratch, so the job's own goes in once it is up.
+        await _await_engine_ready("media")
         # The song stays the file the runtime wrote; the scratch goes when the result is released.
         scratch = _media_scratch_dir("generate-music")
         try:
             body["output_dir"] = str(scratch)
-            if progress is not None:
-                progress("preparing", None, None)
             if request.reference_url:
                 body["reference_path"] = str(await fetch_reference(request.reference_url, scratch / "reference"))
-            await _await_engine_ready("media")
             with listening_for_progress(job_id, progress):
                 produced = await _ensure_media_runtime().request(
                     "generate", body, config.music_timeout_seconds, cancelled
@@ -7113,6 +7114,10 @@ class LzTtsInferenceSession:
         if isinstance(request, VideogenRequest) and (request.duration_seconds or 0) > 10:
             # A long clip renders a part per ~9 s.
             timeout *= math.ceil(request.duration_seconds / 9)
+        if progress is not None:
+            progress("preparing", None, None)
+        # Loading the runtime clears the scratch, so the job's own goes in once it is up.
+        await _await_engine_ready("media")
         # The render stays the file the runtime wrote; the scratch goes when the result is released.
         scratch = _media_scratch_dir(operation)
         try:
@@ -7125,9 +7130,6 @@ class LzTtsInferenceSession:
                 ),
                 "output_dir": str(scratch),
             }
-            if progress is not None:
-                progress("preparing", None, None)
-            await _await_engine_ready("media")
             with listening_for_progress(body["job_id"], progress):
                 produced = await _ensure_media_runtime().request(feature, body, timeout, cancelled)
         except BaseException:
