@@ -11,7 +11,6 @@ data/yingmusic-svc.
 from __future__ import annotations
 
 import argparse
-import shutil
 import sys
 import tempfile
 import threading
@@ -19,9 +18,38 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
+import numpy as np
+import soundfile as sf
 import torch
+import torchaudio
 
 from paths import VENDOR_SVC_DIR, YINGMUSIC_DIR
+
+#: How much of the source vocal comes back where it sounds but has no pitch (consonants, breath),
+#: which the converter blurs: on a Tsumugi A/B (2026-11-30) 0.8 took Whisper's lyric errors from
+#: three to two, and 1.0, the source alone there, was no better.
+PROTECT = 0.8
+#: Quieter than this a frame is silence, left to the converter.
+PROTECT_FLOOR_DB = -45.0
+#: The frames the source's pitch is read in: RMVPE gives one a hop of 10 ms.
+FRAMES_PER_SECOND = 100
+
+
+def protect_unvoiced(converted: np.ndarray, source: np.ndarray, f0: np.ndarray, sample_rate: int, strength: float = PROTECT) -> np.ndarray:
+    """``converted`` with ``source`` blended back in by ``strength`` on its unvoiced frames that sound.
+
+    Both are mono at ``sample_rate`` and in time with each other; ``f0`` is the source's pitch, a value
+    a frame, 0 where it has none. The blend ramps in and out over a few frames, so it never clicks."""
+    n = min(len(converted), len(source))
+    converted, source = converted[:n], source[:n]
+    hop = sample_rate // FRAMES_PER_SECOND
+    frames = -(-n // hop)
+    rms = np.sqrt((np.pad(source, (0, frames * hop - n)).reshape(frames, hop) ** 2).mean(axis=1))
+    f0 = np.pad(np.asarray(f0, dtype=np.float32), (0, max(0, frames - len(f0))))[:frames]
+    unvoiced = ((f0 <= 1) & (rms > 10 ** (PROTECT_FLOOR_DB / 20))).astype(np.float32)
+    ramp = np.hanning(7)
+    weight = np.repeat(np.convolve(unvoiced, ramp / ramp.sum(), mode="same"), hop)[:n] * strength
+    return ((1 - weight) * converted + weight * source).astype(np.float32)
 
 
 class YingMusicConverter:
@@ -95,6 +123,18 @@ class YingMusicConverter:
                 uuid=uuid.uuid4().hex,
             )
             produced = self._mi.run_inference(args, self._bundle, device=torch.device(self.device), on_progress=on_progress)
+            converted, sample_rate = sf.read(produced, dtype="float32")
             out_path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(produced, out_path)
+            sf.write(str(out_path), self._protect(converted, sample_rate, source_path), sample_rate, subtype="FLOAT")
         return out_path
+
+    def _protect(self, converted: np.ndarray, sample_rate: int, source_path: str | Path) -> np.ndarray:
+        """The converted vocal with the source's consonants laid back in (protect_unvoiced)."""
+        source, source_rate = sf.read(str(source_path), dtype="float32", always_2d=True)
+        source = source.mean(axis=1)
+        if source_rate != sample_rate:
+            source = torchaudio.functional.resample(torch.from_numpy(source), source_rate, sample_rate).numpy()
+        f0_fn = self._bundle[2]
+        wave_16k = torchaudio.functional.resample(torch.from_numpy(source), sample_rate, 16000)
+        f0 = np.asarray(f0_fn(wave_16k.to(self.device), thred=0.03))
+        return protect_unvoiced(converted, source, f0, sample_rate)
