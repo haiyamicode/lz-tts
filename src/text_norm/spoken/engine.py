@@ -72,8 +72,9 @@ _COMPACT_TECH_RE = re.compile(
     rf"{_TOKEN_LEFT_BOUNDARY}(?P<number>\d+)"
     rf"(?P<letter>[KDG]){_TOKEN_RIGHT_BOUNDARY}"
 )
+# A spaced em dash is a break between clauses (Chapter 21 — 1999), never a range.
 _RANGE_RE = re.compile(
-    rf"{_TOKEN_LEFT_BOUNDARY}(?P<start>[-−]?\d{{1,4}})\s*[-–—]\s*"
+    rf"{_TOKEN_LEFT_BOUNDARY}(?P<start>[-−]?\d{{1,4}})(?:\s*[-–]\s*|—)"
     rf"(?P<end>[-−]?\d{{1,4}}){_TOKEN_RIGHT_BOUNDARY}"
 )
 

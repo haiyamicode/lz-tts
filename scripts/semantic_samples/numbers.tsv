@@ -3,7 +3,8 @@
 #   C cardinal (1982 apples), Y year (in 1982), O ordinal (May 3, der 3. Platz),
 #   D digit by digit (PIN 4821, phone numbers, codes, IDs).
 # A day of the month is O; in all-numeric dates the day and month are C (de: O) and the
-# year is Y. A bare number is C. French phone pairs are C (zéro six, douze, ...).
+# year is Y. A bare number is C, but a 4-digit number that ends a heading or title with nothing
+# it counts is Y (Part 1: 1805, Chapter 3 — 1942, Epilogue: 1945; Chapter 12: 1500 Miles is C). French phone pairs are C (zéro six, douze, ...).
 # English reads numbered things of 3-4 digits in pairs, which is the year reading
 # (Boeing 747, room 1205, flight 1549, 2024 Maple Street): Y. Emergency numbers are D
 # in en/de/es/vi/ko/zh/yue (nine one one) and C in fr/it/pt/ja (le dix-huit, 百十九番).
@@ -811,3 +812,86 @@ en	It's ⟦75:C⟧° outside.
 en	Turn ⟦90:C⟧° to the left.
 vi	Trời nóng tới ⟦38:C⟧°.
 zh	今天最高气温⟦30:C⟧°。
+en	Part ⟦1:C⟧: ⟦1805:Y⟧
+en	Part ⟦1:C⟧: ⟦1805:Y⟧.
+en	Part ⟦2:C⟧: ⟦1812:Y⟧
+en	Chapter ⟦3:C⟧: ⟦1942:Y⟧
+en	Chapter ⟦3:C⟧ — ⟦1942:Y⟧
+en	Chapter ⟦14:C⟧. ⟦1967:Y⟧
+en	Book Two: ⟦1812:Y⟧
+en	Book Three — ⟦1863:Y⟧.
+en	Volume ⟦2:C⟧: ⟦1914:Y⟧–⟦1918:Y⟧
+en	Episode ⟦4:C⟧: ⟦2024:Y⟧
+en	Season ⟦2:C⟧: ⟦1999:Y⟧
+en	Prologue: ⟦1888:Y⟧
+en	Epilogue: ⟦1945:Y⟧
+en	Epilogue — ⟦1945:Y⟧.
+en	Interlude: ⟦1968:Y⟧
+en	Act One, ⟦1919:Y⟧
+en	Part Three: Paris, ⟦1789:Y⟧
+en	Chapter ⟦7:C⟧: Berlin, ⟦1936:Y⟧
+en	Part ⟦4:C⟧: ⟦1850:Y⟧ and After
+en	Chapter ⟦12:C⟧: ⟦1500:C⟧ Miles
+en	Level ⟦3:C⟧: ⟦1500:C⟧ points
+en	Part ⟦2:C⟧: ⟦2000:C⟧ Leagues Under the Sea
+en	Day ⟦4:C⟧: ⟦1200:C⟧ kilometres to go
+en	Week ⟦3:C⟧: ⟦1800:C⟧ calories a day
+en	Chapter ⟦9:C⟧: ⟦1001:C⟧ Nights
+en	Step ⟦2:C⟧: ⟦1500:C⟧ grams of flour
+en	Chapter ⟦5:C⟧: ⟦1200:C⟧ Soldiers
+vi	Phần ⟦1:C⟧: ⟦1805:Y⟧
+vi	Chương ⟦3:C⟧: ⟦1942:Y⟧.
+vi	Quyển hai — ⟦1812:Y⟧
+vi	Phần kết: ⟦1945:Y⟧
+vi	Chương ⟦5:C⟧: Hà Nội, ⟦1946:Y⟧
+vi	Tập ⟦4:C⟧: ⟦2024:Y⟧
+vi	Chương ⟦12:C⟧: ⟦1500:C⟧ dặm đường
+vi	Cấp ⟦3:C⟧: ⟦1500:C⟧ điểm
+de	Teil ⟦1:C⟧: ⟦1805:Y⟧
+de	Kapitel ⟦3:C⟧: ⟦1942:Y⟧.
+de	Zweites Buch — ⟦1812:Y⟧
+de	Epilog: ⟦1945:Y⟧
+de	Kapitel ⟦7:C⟧: Berlin, ⟦1936:Y⟧
+de	Folge ⟦4:C⟧: ⟦2024:Y⟧
+de	Kapitel ⟦12:C⟧: ⟦1500:C⟧ Meilen
+de	Level ⟦3:C⟧: ⟦1500:C⟧ Punkte
+es	Parte ⟦1:C⟧: ⟦1805:Y⟧
+es	Capítulo ⟦3:C⟧: ⟦1942:Y⟧.
+es	Libro segundo — ⟦1812:Y⟧
+es	Epílogo: ⟦1945:Y⟧
+es	Capítulo ⟦7:C⟧: Madrid, ⟦1936:Y⟧
+es	Capítulo ⟦12:C⟧: ⟦1500:C⟧ millas
+fr	Partie ⟦1:C⟧ : ⟦1805:Y⟧
+fr	Chapitre ⟦3:C⟧ : ⟦1942:Y⟧.
+fr	Livre deuxième — ⟦1812:Y⟧
+fr	Épilogue : ⟦1945:Y⟧
+fr	Chapitre ⟦7:C⟧ : Paris, ⟦1789:Y⟧
+fr	Chapitre ⟦12:C⟧ : ⟦1500:C⟧ kilomètres
+it	Parte ⟦1:C⟧: ⟦1805:Y⟧
+it	Capitolo ⟦3:C⟧: ⟦1942:Y⟧.
+it	Libro secondo — ⟦1812:Y⟧
+it	Epilogo: ⟦1945:Y⟧
+it	Capitolo ⟦7:C⟧: Roma, ⟦1944:Y⟧
+it	Capitolo ⟦12:C⟧: ⟦1500:C⟧ chilometri
+pt	Parte ⟦1:C⟧: ⟦1805:Y⟧
+pt	Capítulo ⟦3:C⟧: ⟦1942:Y⟧.
+pt	Livro segundo — ⟦1812:Y⟧
+pt	Epílogo: ⟦1945:Y⟧
+pt	Capítulo ⟦7:C⟧: Lisboa, ⟦1755:Y⟧
+pt	Capítulo ⟦12:C⟧: ⟦1500:C⟧ quilômetros
+ja	第一部：⟦1805:Y⟧
+ja	第三章　⟦1942:Y⟧
+ja	エピローグ：⟦1945:Y⟧
+ja	第十二章：⟦1500:C⟧キロの旅
+ko	제⟦1:C⟧부: ⟦1805:Y⟧
+ko	제⟦3:C⟧장: ⟦1942:Y⟧
+ko	에필로그: ⟦1945:Y⟧
+ko	제⟦12:C⟧장: ⟦1500:C⟧킬로미터
+zh	第一部：⟦1805:Y⟧
+zh	第三章：⟦1942:Y⟧。
+zh	尾声：⟦1945:Y⟧
+zh	第七章：柏林，⟦1936:Y⟧
+zh	第十二章：⟦1500:C⟧公里
+yue	第一部：⟦1805:Y⟧
+yue	第三章：⟦1942:Y⟧
+yue	尾聲：⟦1945:Y⟧
