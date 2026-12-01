@@ -5709,7 +5709,12 @@ async def _add_word_timestamps(
         return result
     text = parse_ssml(request.ssml).text if request.ssml is not None else request.text or ""
     explicit_language = _explicit_language(request.language, request.language_override)
-    audio, sample_rate = await asyncio.to_thread(_decode_wav_bytes, result.audio)
+    # Decoded by ffmpeg to its last frame, as force-align decodes a take. A
+    # streamed take is an MP3 with no Xing frame: libsndfile takes its length
+    # from the first frame's bitrate, reads only that much of a VBR take, and the
+    # aligner then packs every word into the part it was given.
+    audio = await asyncio.to_thread(decode_transcribe_audio, result.audio)
+    sample_rate = TRANSCRIBE_SAMPLE_RATE
     try:
         timestamps = await _timed_words(
             text,

@@ -1,8 +1,16 @@
 """Word timestamps aligned on the spoken text land on the written text."""
 
+import asyncio
+import io
 import re
 
-from .server import _source_word_timestamps, _word_timestamp
+import numpy as np
+import pytest
+import soundfile as sf
+
+from . import server
+from .server import InferenceResult, SynthesizeRequest, _source_word_timestamps, _word_timestamp
+from .take_stream import StreamingMp3Encoder
 
 
 def aligned(spoken, pattern=r"\S+"):
@@ -56,3 +64,32 @@ def test_character_tokens_move_past_a_spoken_number():
         [("1987", 3, 1.0)],  # spoken-only characters: one token over the written number
         [("o", 8, 3.0), ("k", 9, 3.1)],
     ]
+
+
+def test_a_streamed_take_is_timed_on_all_of_its_audio(monkeypatch):
+    """A take streamed as it was made has no Xing frame; the aligner still gets all of it."""
+    rate = 48000
+    noise = np.random.default_rng(0).uniform(-0.5, 0.5, rate // 2)
+    audio = np.concatenate([noise, np.zeros(5 * rate)]).astype(np.float32)
+
+    async def stream():
+        encoder = StreamingMp3Encoder(rate)
+        for piece in np.array_split(audio, 7):
+            await encoder.write(piece)
+        return await encoder.finish()
+
+    take = asyncio.run(stream())
+    # A loud first frame on a quiet VBR take: libsndfile takes the length from
+    # that frame's bitrate and reads under a second of the 5.5 s.
+    assert sf.info(io.BytesIO(take)).duration < 2
+
+    aligned_seconds = []
+
+    async def timed_words(text, samples, sample_rate, *_):
+        aligned_seconds.append(len(samples) / sample_rate)
+        return []
+
+    monkeypatch.setattr(server, "_timed_words", timed_words)
+    result = InferenceResult(kind="audio", content_type="audio/mpeg", audio=take)
+    asyncio.run(server._add_word_timestamps(result, SynthesizeRequest(text="Hello there.", timestamps=True)))
+    assert aligned_seconds == [pytest.approx(5.5, abs=0.06)]
