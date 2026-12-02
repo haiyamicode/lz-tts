@@ -46,8 +46,6 @@ dependencies = [
     "comfy-aimdo==0.5.5",
     "comfy-angle>=0.1.1",
     "comfy-kitchen==0.2.37",
-    "demucs==4.0.1",
-    "faster-whisper==1.2.1",
     "kornia>=0.7.1",
     "opencv-python-headless>=4.9",
     "pillow",

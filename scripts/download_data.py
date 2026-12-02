@@ -168,6 +168,34 @@ def _list_objects(bucket: str, s3_data_path: str) -> list[tuple[dict, str]]:
     return objects
 
 
+def _manifest_filter(bucket: str, s3_data_path: str, objects: list[tuple[dict, str]]) -> list[tuple[dict, str]]:
+    """A data dir with a manifest.json on S3 ships only the files its manifest lists.
+
+    upload_data.py uploads a dir by its manifest but never deletes from the bucket, so files a
+    manifest dropped (retired models: FL2VA, character swap, ...) stay on S3 forever. Only the
+    manifest decides what a dir is.
+    """
+    import json
+
+    s3 = get_s3_client()
+    keep: dict[str, set[str]] = {}
+    for _, rel in objects:
+        top, _, rest = rel.partition("/")
+        if rest == "manifest.json":
+            body = s3.get_object(Bucket=bucket, Key=f"{s3_data_path}/{rel}")["Body"].read()
+            keep[top] = {"manifest.json", *json.loads(body)["files"]}
+    if not keep:
+        return objects
+    kept = []
+    for obj, rel in objects:
+        top, _, rest = rel.partition("/")
+        if top in keep and rest not in keep[top]:
+            continue
+        kept.append((obj, rel))
+    print(f"Manifests ({', '.join(sorted(keep))}): {len(objects) - len(kept)} unlisted file(s) skipped")
+    return kept
+
+
 def _sync_objects(
     bucket: str,
     objects: list[tuple[dict, str]],
@@ -272,11 +300,11 @@ def sync_data_from_s3(
 
     try:
         print("Connecting to Wasabi S3...")
-        objects = [
+        objects = _manifest_filter(bucket, s3_data_path, [
             (obj, rel)
             for obj, rel in _list_objects(bucket, s3_data_path)
             if not name_filter or name_filter in rel.split('/')[0]
-        ]
+        ])
 
         if stage != "deferred":
             if stage == "required" and not dry_run:
