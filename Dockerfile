@@ -28,6 +28,9 @@ ENV PYTHONUNBUFFERED=1 \
     UV_CACHE_DIR=/app/cache/uv \
     UV_TOOL_DIR=/app/cache/uv-tools \
     UV_PYTHON_PREFERENCE=only-system \
+    # The 30 s default fails the media venv's big CUDA wheels on a rented host whose link is busy with
+    # the deferred model-set download (lzai-flex 2026-12-02: endless "media uv sync failed" retries)
+    UV_HTTP_TIMEOUT=300 \
     # HF model downloads at runtime
     HF_HOME=/app/cache/huggingface
 
