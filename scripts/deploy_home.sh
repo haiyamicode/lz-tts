@@ -14,6 +14,8 @@
 #    /health 200 on its PORT (default 8000) and "Taskflow worker ready" in its new log lines. One that does not come
 #    back stops the script, so the others keep serving the old code (pm2 shows which one).
 # 6. Prints the old and new HEAD, the commits and the package changes.
+# 7. Builds and pushes the worker image of the deployed commit as lzai:<sha> and lzai:latest
+#    (scripts/build_image.sh), so rented workers pull what the home workers run.
 # Nothing new on origin/main: stops after step 1 unless --restart. A run that failed after the pull
 # leaves local/.deploy-pending/ (the HEAD and package lists the workers started from); the next run
 # sees it and carries on from there (data, sync, restarts), removing it once every app is back.
@@ -32,7 +34,7 @@ for arg in "$@"; do
         *) echo "usage: $0 [--skip-data] [--restart]" >&2; exit 2 ;;
     esac
 done
-for tool in git uv pm2 curl python3; do
+for tool in git uv pm2 curl python3 docker; do
     command -v "$tool" >/dev/null || { echo "deploy: $tool not on PATH" >&2; exit 1; }
 done
 
@@ -181,3 +183,7 @@ if [ -d src/media_runtime/.venv ]; then
     echo "-- media venv package changes:"
     { diff <(echo "$BEFORE_MEDIA") <(venv_packages src/media_runtime/.venv) || true; } | grep '^[<>]' || echo "   none"
 fi
+
+# --------------------------------------------------------------------------- 7. image
+step "worker image"
+scripts/build_image.sh "$NEW" || fail "workers deployed, but the image build/push failed: rerun scripts/build_image.sh $NEW"
