@@ -8,6 +8,9 @@ Usage:
     uv run python scripts/upload_data.py
     uv run python scripts/upload_data.py --model lzspeech-enzhja-1000-bert
     uv run python scripts/upload_data.py --data-dir ./data
+
+A dir with a manifest.json uploads only the files it lists, and its S3 objects the manifest no
+longer lists are deleted (retired models must leave the bucket: every bootstrap lists the prefix).
 """
 import argparse
 import hashlib
@@ -155,6 +158,36 @@ def _manifest_files(model_dir: Path) -> tuple[list[Path], list[Path]]:
     return sorted(dict.fromkeys(files)), missing
 
 
+def _prune_unlisted(s3_client, bucket: str, s3_data_path: str, data_dir: Path, model_dir: Path,
+                    files: list[Path], dry_run: bool) -> int:
+    """Delete the S3 objects of a manifest dir that its manifest no longer lists.
+
+    The manifest is what the dir is: a file it dropped (a retired model) must leave the bucket too,
+    or every bootstrap that lists the prefix keeps paying for it. Returns the number deleted.
+    """
+    listed = {f"{s3_data_path}/{path.relative_to(data_dir).as_posix()}" for path in files}
+    prefix = f"{s3_data_path}/{model_dir.relative_to(data_dir).as_posix()}/"
+    stale = [
+        (obj["Key"], obj["Size"])
+        for page in s3_client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix)
+        for obj in page.get("Contents", [])
+        if obj["Key"] not in listed
+    ]
+    for key, size in stale:
+        print(f"  {'WOULD DELETE' if dry_run else 'DELETE'} {key[len(s3_data_path) + 1:]} ({size / 1e6:.1f} MB)")
+    if not dry_run:
+        for start in range(0, len(stale), 1000):
+            batch = stale[start:start + 1000]
+            response = s3_client.delete_objects(
+                Bucket=bucket, Delete={"Objects": [{"Key": key} for key, _ in batch], "Quiet": True})
+            if response.get("Errors"):
+                raise RuntimeError(f"S3 delete failed: {response['Errors'][:3]}")
+    if stale:
+        print(f"  {len(stale)} unlisted object(s), {sum(size for _, size in stale) / 1e9:.2f} GB"
+              f"{' would be' if dry_run else ''} deleted")
+    return len(stale)
+
+
 def upload_data_to_s3(
     data_dir: Path,
     model_name: str | None = None,
@@ -265,6 +298,7 @@ def upload_data_to_s3(
         else:
             print(f"Found {len(files)} files")
 
+        dir_failed = failed
         for file_path in sorted(files):
             # Calculate relative path from data_dir
             relative_path = file_path.relative_to(data_dir)
@@ -288,6 +322,10 @@ def upload_data_to_s3(
                 skipped += 1
             elif result == "failed":
                 failed += 1
+
+        # Only a manifest dir whose files all reached the bucket: its manifest is then the whole truth.
+        if (model_dir / "manifest.json").exists() and failed == dir_failed:
+            _prune_unlisted(s3_client, bucket, s3_data_path, data_dir, model_dir, files, dry_run)
 
     print()
     if dry_run:
