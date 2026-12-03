@@ -11,10 +11,25 @@ _VENV_BIN = Path(sys.prefix) / "bin"
 
 from pydantic import BaseModel
 
+from .downloads import MAX_VOICE_SAMPLE_BYTES, fetch_to_file
+
 
 class VoiceEnhanceRequest(BaseModel):
     reference_url: str
     id: str
+
+
+#: The enhanced take is this many seconds of the sample at most: a clone reference needs no more.
+MAX_SAMPLE_SECONDS = 120
+
+
+async def fetch_sample(reference_url: str, dest: Path) -> Path:
+    """The user's raw sample, fetched to ``dest`` (any size the app accepts; ``DownloadError`` past it).
+
+    Not the clone-reference cap: a raw recording is as long as the user made it, and only its first
+    ``MAX_SAMPLE_SECONDS`` are kept.
+    """
+    return await fetch_to_file(reference_url, dest, MAX_VOICE_SAMPLE_BYTES, url_name="reference_url")
 
 
 class VoiceEnhancer:
@@ -54,7 +69,7 @@ class VoiceEnhancer:
             normalized_path = workspace_path / "sample.wav"
             output_path = workspace_path / "sample.mp3"
 
-            self._run(["ffmpeg", "-i", str(raw_path), "-t", "120", str(wav_path), "-y"])
+            self._run(["ffmpeg", "-i", str(raw_path), "-t", str(MAX_SAMPLE_SECONDS), str(wav_path), "-y"])
             self._run(
                 [
                     str(_VENV_BIN / "ffmpeg-normalize"),
@@ -82,4 +97,4 @@ class VoiceEnhancer:
             return output_path.read_bytes()
 
 
-__all__ = ["VoiceEnhanceRequest", "VoiceEnhancer"]
+__all__ = ["MAX_SAMPLE_SECONDS", "VoiceEnhanceRequest", "VoiceEnhancer", "fetch_sample"]

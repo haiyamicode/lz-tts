@@ -65,7 +65,6 @@ from .downloads import (
     MAX_REFERENCE_BYTES,
     DownloadError,
     fetch_bytes,
-    fetch_to_file,
 )
 from .media import (
     ImagegenRequest,
@@ -106,7 +105,7 @@ from .face_detection import FaceDetector, FaceDetectRequest, FaceInputError
 from .job_progress import ProgressSink, listening as listening_for_progress
 from .nudity_detection import NudityDetectRequest, NudityDetector, NudityInputError
 from .voice_anchor import ANCHOR_SEED, LANGUAGE_ANCHORS, VoiceAnchorRequest, anchor_language
-from .voice_enhance import VoiceEnhanceRequest, VoiceEnhancer
+from .voice_enhance import VoiceEnhanceRequest, VoiceEnhancer, fetch_sample as fetch_voice_sample
 from .voxcpm_runtime import VoxCPMRuntime
 from .worker_common import ChildWorkerDied, EngineClient, WorkerProcessClient
 
@@ -4672,10 +4671,10 @@ async def _fetch_voxcpm_reference(reference_url: str) -> tuple[bytes, str]:
     return audio, _voxcpm_reference_format(reference_url)
 
 
-async def _fetch_reference_file(reference_url: str, dest: Path) -> Path:
-    """A caller's reference, fetched to ``dest`` for the tools that read a file rather than bytes."""
+async def _fetch_voice_sample(reference_url: str, dest: Path) -> Path:
+    """A user's raw voice sample, fetched to ``dest`` for ffmpeg (``voice_enhance.fetch_sample``)."""
     try:
-        return await fetch_to_file(reference_url, dest, MAX_REFERENCE_BYTES, url_name="reference_url")
+        return await fetch_voice_sample(reference_url, dest)
     except DownloadError as exc:
         raise InferenceOperationError(400, str(exc)) from exc
 
@@ -6893,7 +6892,7 @@ class LzTtsInferenceSession:
         # The sample is fetched to a file: ffmpeg reads it from there, and nothing here has a use
         # for the bytes of someone's raw recording.
         with self.voice_enhancer.workspace() as workspace:
-            sample = await _fetch_reference_file(request.reference_url, Path(workspace) / "sample_raw.input")
+            sample = await _fetch_voice_sample(request.reference_url, Path(workspace) / "sample_raw.input")
             audio = await asyncio.to_thread(self.voice_enhancer.enhance, sample)
         try:
             detection = await asyncio.to_thread(self.language_identifier.identify, audio)

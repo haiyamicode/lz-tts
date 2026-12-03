@@ -27,6 +27,9 @@ import httpx
 
 #: A voice reference is one clean take of someone speaking; nothing that long needs more.
 MAX_REFERENCE_BYTES = 30 * 1024 * 1024
+#: A raw voice sample for voice-enhance: whatever the app lets a user upload (lazybird
+#: ``UPLOAD_MAX_BYTES``), a long phone recording included; the enhancer keeps its first 2 minutes.
+MAX_VOICE_SAMPLE_BYTES = 100 * 1024 * 1024
 #: An image to look at or audio to read: generous for either, and a bound where there was none.
 MAX_MEDIA_BYTES = 100 * 1024 * 1024
 DEFAULT_TIMEOUT_SECONDS = 60.0
