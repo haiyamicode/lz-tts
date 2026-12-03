@@ -145,7 +145,7 @@ flash-attn = { MAX_JOBS = "24" }
 
 [tool.uv.sources]
 piper-phonemize = { path = "data/runtime-wheels/piper_phonemize-1.2.0-cp310-cp310-linux_x86_64.whl" }
-flash-attn = { path = "data/runtime-wheels/flash_attn-2.8.3.post1-cp310-cp310-linux_x86_64.whl" }
+flash-attn = { path = "data/runtime-wheels/flash_attn-2.8.3.post1+lz1-cp310-cp310-linux_x86_64.whl" }
 # Pure-python pinned git forks, vendored as py3-none-any wheels (no ABI, so
 # portable by construction):
 epitran = { path = "data/runtime-wheels/epitran-1.35.2-py3-none-any.whl" }

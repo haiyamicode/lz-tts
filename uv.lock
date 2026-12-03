@@ -1128,14 +1128,14 @@ wheels = [
 
 [[package]]
 name = "flash-attn"
-version = "2.8.3.post1"
-source = { path = "data/runtime-wheels/flash_attn-2.8.3.post1-cp310-cp310-linux_x86_64.whl" }
+version = "2.8.3.post1+lz1"
+source = { path = "data/runtime-wheels/flash_attn-2.8.3.post1+lz1-cp310-cp310-linux_x86_64.whl" }
 dependencies = [
     { name = "einops" },
     { name = "torch" },
 ]
 wheels = [
-    { filename = "flash_attn-2.8.3.post1-cp310-cp310-linux_x86_64.whl", hash = "sha256:8352387f602f01ece1a7dad8121280cf26cef96dab88e82f5cc11f37aeee111a" },
+    { filename = "flash_attn-2.8.3.post1+lz1-cp310-cp310-linux_x86_64.whl", hash = "sha256:e9bf1f7ccd65c62b52fe01f169b7ccf3b4096e95ffbc1f514bef98aaa8064b2a" },
 ]
 
 [package.metadata]
@@ -2337,7 +2337,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115.0,<0.116" },
     { name = "ffmpeg-normalize", specifier = ">=1.37.8" },
     { name = "ffmpeg-python", specifier = ">=0.2.0" },
-    { name = "flash-attn", path = "data/runtime-wheels/flash_attn-2.8.3.post1-cp310-cp310-linux_x86_64.whl" },
+    { name = "flash-attn", path = "data/runtime-wheels/flash_attn-2.8.3.post1+lz1-cp310-cp310-linux_x86_64.whl" },
     { name = "fugashi", specifier = ">=1.5.0,<1.6" },
     { name = "funasr", specifier = ">=1.3.3" },
     { name = "g2p-en", specifier = "==2.1.0" },
