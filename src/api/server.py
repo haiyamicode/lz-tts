@@ -21,6 +21,7 @@ import tempfile
 import uuid
 import threading
 import time
+import unicodedata
 import contextvars
 from collections import OrderedDict
 from collections.abc import Iterable, Sequence
@@ -4479,13 +4480,51 @@ def _voxcpm_speakable_paren_groups(text: str) -> str:
     return text.strip(", ")
 
 
+_CJK_CHAR_RE = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+_SHORT_LINE_MAX_WORDS = 5
+
+
+def _voxcpm_short_line_words(text: str) -> int:
+    """Words in ``text``: runs of letters, marks and digits; each CJK or kana character is one."""
+    words = 0
+    in_word = False
+    for char in text:
+        if _CJK_CHAR_RE.match(char):
+            words += 1
+            in_word = False
+        elif unicodedata.category(char)[0] in "LMN":
+            words += not in_word
+            in_word = True
+        else:
+            in_word = False
+    return words
+
+
+def _voxcpm_end_short_line(text: str) -> str:
+    """A full stop after a short line that ends on a letter or digit ("Prologue" -> "Prologue.").
+
+    With one or a few words and no end, Falcon draws a different reading per seed: "Prologue"
+    came out "ProTac" or "Pollock", "Epilogue" ran on for 4-6 s or grew syllables (about 6 in
+    32 seeds; 1 in 32 with the full stop, no run-ons). A line the writer ended with any
+    punctuation, a closing quote or a tag keeps it; longer lines are left as written.
+    """
+    end = text.rstrip()
+    if (
+        not end
+        or unicodedata.category(end[-1])[0] not in "LMN"
+        or _voxcpm_short_line_words(end) > _SHORT_LINE_MAX_WORDS
+    ):
+        return text
+    return end + ("。" if _CJK_CHAR_RE.match(end[-1]) else ".")
+
+
 def _prepare_voxcpm_input(
     text: str,
     language: str | None,
     fallback_language: str | None = None,
 ) -> tuple[str, str]:
     # Numbers were spelled out before chunking (_verbalize_voxcpm_text).
-    text = _voxcpm_speakable_paren_groups(text)
+    text = _voxcpm_end_short_line(_voxcpm_speakable_paren_groups(text))
     if language is not None:
         return text, language
     return text, _voxcpm_main_language(text, fallback_language)

@@ -633,3 +633,31 @@ def test_synthesis_claims_only_the_route_it_takes() -> None:
     assert server._synthesis_claim({**voice, "language": "bs-BA", "model": "voxcpm"}) == ("voxcpm", "aligner")
     assert server._synthesis_claim({**voice, "language": "vi", "model": "sparrow"}) == ("speech", "aligner")
     assert server._synthesis_claim({"text": "Xin chào.", "language": "vi"}) == ("speech", "aligner")
+
+
+def test_voxcpm_short_lines_get_a_full_stop():
+    """A short line with no end gets one (Falcon misreads or runs on a bare "Prologue");
+    punctuation, quotes and tags the writer put there stay, and longer lines are left alone."""
+    from src.api.server import _prepare_voxcpm_input
+
+    cases = [
+        ("Prologue", "Prologue."),
+        ("Prologue  ", "Prologue."),
+        ("Chapter One", "Chapter One."),
+        ("The Old Man and Sea", "The Old Man and Sea."),
+        ("Chapter 12", "Chapter 12."),
+        ("Lời mở đầu", "Lời mở đầu."),
+        ("प्रस्तावना", "प्रस्तावना."),
+        ("序章", "序章。"),
+        ("プロローグ", "プロローグ。"),
+        ("Prologue.", "Prologue."),
+        ("Prologue!", "Prologue!"),
+        ("Ingredients:", "Ingredients:"),
+        ('"Prologue"', '"Prologue"'),
+        ("Prologue [laughing]", "Prologue [laughing]"),
+        ("Footnote (one)", "Footnote, one."),
+        ("The rain had not stopped for three days", "The rain had not stopped for three days"),
+        ("从前有一座山山里有座庙", "从前有一座山山里有座庙"),
+    ]
+    for source, expected in cases:
+        assert _prepare_voxcpm_input(source, "en-US")[0] == expected, source
