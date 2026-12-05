@@ -5,7 +5,7 @@ import asyncio
 import pytest
 
 from src.api.residency import EngineResidency, plan_eviction
-from src.taskflow_worker import on_demand_task_types
+from src.taskflow_worker import on_demand_task_types, swap_task_types
 
 FOOT = {"voxcpm": 7.0, "transcribe": 3.0, "media": 18.0}
 
@@ -315,6 +315,28 @@ def test_sticky_tts_still_pulls_media_and_engines_that_load_beside_it():
     assert pulled == TYPES
     # Without them, the old narrowing.
     assert on_demand_task_types(TYPES, frozenset({"voxcpm"}), None, True) == ("tts-synthesis", "voice-design", "voice-enhance")
+
+
+def test_types_that_would_unload_a_loaded_engine_are_only_probed():
+    pinned = frozenset({"aligner"})
+    # Media fills the flex 3090 (2026-12-05: a fresh TTS line waited 24-41 s for VoxCPM to load
+    # there while the TTS worker sat idle): TTS and transcribe need a swap, media and the
+    # engine-free and pinned types do not.
+    assert swap_task_types(TYPES, frozenset({"media", "aligner"}), None, pinned) == (
+        "tts-synthesis",
+        "voice-design",
+        "transcribe",
+    )
+    # VoxCPM loaded, transcribe fits beside it: only media needs the card emptied.
+    assert swap_task_types(
+        TYPES, frozenset({"voxcpm", "aligner"}), None, pinned, loadable=frozenset({"transcribe", "speech"})
+    ) == ("videogen", "imagegen")
+    # Nothing loaded but the pinned engine: every engine loads without unloading anything.
+    assert swap_task_types(
+        TYPES, pinned, None, pinned, loadable=frozenset({"voxcpm", "transcribe", "media"})
+    ) == ()
+    # A job already waits to load VoxCPM: more of its work rides the same swap.
+    assert swap_task_types(TYPES, frozenset({"media", "aligner"}), "voxcpm", pinned) == ("transcribe",)
 
 
 def test_snapshot_blocks_engines_that_cannot_join_the_running_claims():

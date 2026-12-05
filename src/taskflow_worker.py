@@ -202,6 +202,28 @@ def on_demand_task_types(
     return tuple(t for t in task_types if pulled(t))
 
 
+def swap_task_types(
+    task_types: tuple[str, ...],
+    resident: frozenset[str],
+    waiting_for: str | None,
+    pinned: frozenset[str] = frozenset(),
+    loadable: frozenset[str] = frozenset(),
+) -> tuple[str, ...]:
+    """The ``task_types`` an on-demand worker could only run by unloading an engine it holds.
+
+    Another worker may hold that engine loaded (the dedicated TTS worker always has VoxCPM): it
+    runs the job in seconds, where the swap costs this worker 20-40 s. So these types are not
+    long-polled, only checked now and then without waiting (``swap_probe_seconds``): a job
+    still queued by then is one no worker holding its engine took.
+    """
+    kept = resident | pinned | loadable
+    return tuple(
+        t
+        for t in task_types
+        if (engine := _TYPE_SWAP_ENGINE.get(t)) is not None and engine not in kept and engine != waiting_for
+    )
+
+
 def served_task_types(config: Any) -> tuple[str, ...]:
     """TASK_TYPES minus those whose engine this worker's config (or LZAI_MODELS) turns off."""
     off = {task_type for task_type, feature in _MEDIA_TASK_TYPES.items() if not getattr(config.media, feature)}
@@ -313,6 +335,11 @@ class TaskflowWorker:
     # What pulls ask for: the joined ``task_types`` minus those whose engines are still
     # waiting for their model sets (Taskflow narrows a pull to a subset of the join's types).
     pull_task_types: tuple[str, ...] | None = None
+    # On-demand mode: the pulled types that would unload a loaded engine (``swap_task_types``),
+    # asked for only every ``swap_probe_seconds`` and without waiting; when that was last done.
+    swap_task_types: tuple[str, ...] = ()
+    swap_probe_seconds: float = 5.0
+    last_swap_probe: float = 0.0
     # On-demand mode: the last pull was narrowed to the loaded engines' types (stickiness),
     # the last such pull came back empty, and when the loaded set last changed.
     pull_sticky: bool = False
@@ -1661,14 +1688,23 @@ def _update_pull_task_types(taskflow: TaskflowWorker) -> None:
                 else f" (loaded: {sorted(snapshot.resident)})"
             )
         ready = narrowed
-    if ready != taskflow.pull_task_types:
+        swap = swap_task_types(ready, snapshot.resident, snapshot.waiting_for, snapshot.pinned, snapshot.loadable)
+        if swap:
+            note += f" (only checked every {taskflow.swap_probe_seconds:g}s, they need a swap: {list(swap)})"
+    else:
+        swap = ()
+    if ready != taskflow.pull_task_types or swap != taskflow.swap_task_types:
         _LOGGER.info("Pulling task types %s%s", list(ready), note)
         taskflow.pull_task_types = ready
-    taskflow.reported_state = worker_state(ready, waiting, snapshot)
+        taskflow.swap_task_types = swap
+    taskflow.reported_state = worker_state(ready, waiting, snapshot, swap)
 
 
 def worker_state(
-    pulling: tuple[str, ...], waiting_for_models: list[str], snapshot: ResidencySnapshot | None
+    pulling: tuple[str, ...],
+    waiting_for_models: list[str],
+    snapshot: ResidencySnapshot | None,
+    swap: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """What the worker tells Taskflow about itself: the types it pulls when a group has room
     (Taskflow's ``lastPull`` says what it last asked for), types still waiting for model sets
@@ -1679,6 +1715,8 @@ def worker_state(
     }
     if waiting_for_models:
         state["waitingForModels"] = waiting_for_models
+    if swap:
+        state["swapProbe"] = list(swap)
     if snapshot is not None:
         state["engines"] = {
             "loaded": sorted(snapshot.resident),
@@ -1701,19 +1739,31 @@ async def _pull_leases(
     many as those slots and the box concurrency take. Taskflow's highest-priority ready task
     picks the band for the whole pull. Negative priority (background work) only runs when
     nothing >= 0 is ready, and never more than ``low_priority_batch_size`` at once.
+
+    Types that would make an on-demand worker swap engines (``swap_task_types``) are left out
+    of the long poll; every ``swap_probe_seconds`` one pull asks for everything without waiting.
     """
     ready = taskflow.task_types if taskflow.pull_task_types is None else taskflow.pull_task_types
+    now = time.monotonic()
+    probe = bool(taskflow.swap_task_types) and now - taskflow.last_swap_probe >= taskflow.swap_probe_seconds
+    if taskflow.swap_task_types and not probe:
+        ready = tuple(t for t in ready if t not in taskflow.swap_task_types)
     task_types, room = open_task_types(taskflow.task_groups, in_flight, ready)
     free = min(taskflow.concurrency - sum(in_flight.values()), room)
     if free <= 0:
         return None
+    extra: dict[str, int] = {}
+    if probe:
+        taskflow.last_swap_probe = now
+        extra["wait_ms"] = 0
     background_room = taskflow.low_priority_batch_size - background
     if background_room <= 0:
-        return await taskflow.pull(max_tasks=free, min_priority=0, task_types=task_types)
+        return await taskflow.pull(max_tasks=free, min_priority=0, task_types=task_types, **extra)
     return await taskflow.pull(
         max_tasks=free,
         priority_bands=[{"below": 0, "maxTasks": min(free, background_room)}],
         task_types=task_types,
+        **extra,
     )
 
 
@@ -1949,6 +1999,7 @@ async def run_worker() -> None:
         persistent=_env_bool("TASKFLOW_WORKER_PERSISTENT", False),
         sticky_seconds=float(os.environ.get("LZAI_SWAP_STICKY_SECONDS", "300")),
         swap_grace_seconds=float(os.environ.get("LZAI_SWAP_GRACE_SECONDS", "30")),
+        swap_probe_seconds=float(os.environ.get("LZAI_SWAP_PROBE_SECONDS", "5")),
     )
     taskflow.pool_metadata = pool_metadata()
     inference = LzTtsInferenceSession()

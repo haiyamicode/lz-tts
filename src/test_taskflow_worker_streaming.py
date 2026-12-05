@@ -121,6 +121,31 @@ def test_pull_fills_free_slots_only():
     ]
 
 
+def test_swap_types_are_only_probed_without_waiting():
+    taskflow = FakeTaskflow()
+    taskflow.concurrency, taskflow.low_priority_batch_size = 8, 3
+    taskflow.task_types = ("tts-synthesis", "videogen", "lipsync")
+    taskflow.pull_task_types = taskflow.task_types
+    taskflow.swap_task_types = ("tts-synthesis",)  # media loaded on the flex worker
+    taskflow.swap_probe_seconds = 3600.0
+
+    async def run():
+        await _pull_leases(taskflow, {}, background=0)  # first pull: due, asks for everything at once
+        await _pull_leases(taskflow, {}, background=0)  # then the long poll leaves TTS to the TTS worker
+        taskflow.last_swap_probe = 0.0
+        await _pull_leases(taskflow, {"lipsync": 1}, background=0)  # media group full: TTS probe alone
+        # Only swap types left and the probe not due: nothing to ask for.
+        assert await _pull_leases(taskflow, {"lipsync": 1}, background=0) is None
+
+    asyncio.run(run())
+    bands = [{"below": 0, "maxTasks": 3}]
+    assert taskflow.pulls == [
+        {"max_tasks": 8, "priority_bands": bands, "task_types": ("tts-synthesis", "videogen", "lipsync"), "wait_ms": 0},
+        {"max_tasks": 1, "priority_bands": [{"below": 0, "maxTasks": 1}], "task_types": ("videogen", "lipsync")},
+        {"max_tasks": 7, "priority_bands": bands, "task_types": ("tts-synthesis",), "wait_ms": 0},
+    ]
+
+
 def test_only_voxcpm_types_run_several_at_once():
     groups = task_groups(TASK_TYPES, 8)
     assert {g.task_types: g.concurrency for g in groups} == {
