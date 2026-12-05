@@ -171,6 +171,7 @@ unmodified (the model never decodes audio in this mode).
 """
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import math
@@ -186,7 +187,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 from urllib.request import Request
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 
 import cancel
 import progress
@@ -847,24 +848,53 @@ def assemble_output(
 # ---------------------------------------------------------------------------
 
 
+#: A job input that failed on the way (a stall, a dropped connection, the origin's 5xx) is tried once
+#: more after this pause: a media job gets one Taskflow attempt, so this is its only retry.
+INPUT_RETRY_PAUSE_SECONDS = 1.0
+
+
+def _transient_fetch_error(exc: Exception) -> bool:
+    """Whether a second try could succeed: the network or the origin failed, not the URL."""
+    if isinstance(exc, HTTPError):
+        return exc.code >= 500 or exc.code in {408, 429}
+    if isinstance(exc, public_urls.RefusedURL) or isinstance(getattr(exc, "reason", None), public_urls.RefusedURL):
+        return False
+    return True
+
+
+def _fetch_error_text(exc: Exception) -> str:
+    # A bare timeout can stringify to ""; the type is what tells a stall from a refusal.
+    text = str(exc)
+    return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
+
+
 def _download_url(job_id: str, url: str, path: Path, *, input_name: str, kind: str = "lipsync") -> Path:
     parsed = urlparse(url)
     if parsed.scheme not in {"http", "https"}:
         raise ValueError(f"{input_name} must use http or https")
     path.parent.mkdir(parents=True, exist_ok=True)
     log_event("job_input_download_started", job_id=job_id, kind=kind, input=input_name, url_host=parsed.netloc)
-    written = 0
-    try:
-        with public_urls.urlopen(Request(url, headers={"User-Agent": "lzai-media/1.0"}), timeout=120) as response:
-            with path.open("wb") as file:
-                while chunk := response.read(1024 * 1024):
-                    written += len(chunk)
-                    if written > MAX_INPUT_BYTES:
-                        raise ValueError(f"{input_name} is larger than {MAX_INPUT_BYTES // 2**20} MB")
-                    file.write(chunk)
-    except (URLError, TimeoutError) as exc:
-        # A dead link or an unreachable host is the caller's input, not a worker failure.
-        raise ValueError(f"{input_name} could not be fetched: {exc}") from exc
+    for attempt in (1, 2):
+        written = 0
+        try:
+            with public_urls.urlopen(Request(url, headers={"User-Agent": "lzai-media/1.0"}), timeout=120) as response:
+                with path.open("wb") as file:
+                    while chunk := response.read(1024 * 1024):
+                        written += len(chunk)
+                        if written > MAX_INPUT_BYTES:
+                            raise ValueError(f"{input_name} is larger than {MAX_INPUT_BYTES // 2**20} MB")
+                        file.write(chunk)
+            break
+        except (URLError, TimeoutError, ConnectionError, http.client.HTTPException) as exc:
+            if attempt == 1 and _transient_fetch_error(exc):
+                log_event("job_input_download_retry", job_id=job_id, kind=kind, input=input_name,
+                          error=_fetch_error_text(exc))
+                time.sleep(INPUT_RETRY_PAUSE_SECONDS)
+                continue
+            path.unlink(missing_ok=True)
+            tries = " (tried twice)" if attempt == 2 else ""
+            # A dead link or an unreachable host is the caller's input, not a worker failure.
+            raise ValueError(f"{input_name} could not be fetched{tries}: {_fetch_error_text(exc)}") from exc
     log_event("job_input_download_complete", job_id=job_id, kind=kind, input=input_name, bytes=path.stat().st_size)
     return path
 

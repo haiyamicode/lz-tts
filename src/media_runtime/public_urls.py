@@ -21,6 +21,13 @@ from urllib.error import URLError
 from urllib.parse import urlsplit
 
 
+class RefusedURL(URLError):
+    """A URL this module will not fetch (not public, not http(s)): the caller's, never worth a retry.
+
+    urllib wraps what a connection raises, so it may arrive as the ``reason`` of an outer ``URLError``.
+    """
+
+
 def public_address(address: str) -> bool:
     """Whether an IP is one anyone on the internet could reach: not loopback, private, link-local,
     shared (CGNAT, our tailnet), reserved, documentation or multicast space."""
@@ -43,7 +50,7 @@ def _public_addresses(host: str, port: int) -> list[str]:
     addresses = list(dict.fromkeys(str(info[4][0]) for info in infos))
     if not addresses or not all(public_address(address) for address in addresses):
         # One private answer is enough: which one a connect picks is not ours to bet on.
-        raise URLError(f"{host} is not a public address")
+        raise RefusedURL(f"{host} is not a public address")
     return addresses
 
 
@@ -53,7 +60,7 @@ def check_url(url: str) -> None:
         return
     parts = urlsplit(url)
     if parts.scheme not in {"http", "https"} or not parts.hostname:
-        raise URLError(f"{url!r} is not an http(s) URL")
+        raise RefusedURL(f"{url!r} is not an http(s) URL")
     _public_addresses(parts.hostname, parts.port or (443 if parts.scheme == "https" else 80))
 
 
