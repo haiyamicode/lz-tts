@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import ipaddress
+import logging
 import os
 import socket
 from pathlib import Path
@@ -35,10 +36,33 @@ MAX_MEDIA_BYTES = 100 * 1024 * 1024
 DEFAULT_TIMEOUT_SECONDS = 60.0
 
 CHUNK_BYTES = 1 << 20
+#: A fetch that failed on the way (a stall past the timeout, a dropped connection, the origin's 5xx)
+#: is tried once more after this pause before it fails the request.
+RETRY_PAUSE_SECONDS = 1.0
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class DownloadError(ValueError):
-    """The URL the caller gave could not be fetched, or is larger than this fetch allows."""
+    """The URL the caller gave could not be fetched, or is larger than this fetch allows.
+
+    ``status_code`` is what the request fails with: 400 when the URL itself is the problem (refused,
+    a 4xx, too large, empty), so retrying cannot help; 503 when the origin did not answer in time,
+    dropped us, or answered 5xx/408/429 on both tries, which a later attempt may get past (Taskflow
+    retries a run that fails with 5xx).
+    """
+
+    def __init__(self, message: str, *, status_code: int = 400) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class _RefusedAddress(httpcore.ConnectError):
+    """A host this fetch will not reach (module docstring): the URL's fault, never worth a retry."""
+
+
+class _RefusedHop(httpx.ConnectError):
+    """``_RefusedAddress`` met in the redirect hook, where httpx does not map httpcore errors."""
 
 
 def public_address(address: str) -> bool:
@@ -63,7 +87,7 @@ async def _public_addresses(host: str, port: int) -> list[str]:
     addresses = list(dict.fromkeys(str(info[4][0]) for info in infos))
     if not addresses or not all(public_address(address) for address in addresses):
         # One private answer is enough: which one a connect picks is not ours to bet on.
-        raise httpcore.ConnectError(f"{host} is not a public address")
+        raise _RefusedAddress(f"{host} is not a public address")
     return addresses
 
 
@@ -87,7 +111,7 @@ class _PublicOnlyBackend(httpcore.AsyncNetworkBackend):
         raise last_error
 
     async def connect_unix_socket(self, path, timeout=None, socket_options=None):
-        raise httpcore.ConnectError("unix sockets are not fetched")
+        raise _RefusedAddress("unix sockets are not fetched")
 
     async def sleep(self, seconds: float) -> None:
         await self._inner.sleep(seconds)
@@ -98,6 +122,8 @@ async def _refuse_private_hop(request: httpx.Request) -> None:
     host = request.url.host
     try:
         await _public_addresses(host, request.url.port or (443 if request.url.scheme == "https" else 80))
+    except _RefusedAddress as exc:
+        raise _RefusedHop(str(exc), request=request) from None
     except httpcore.ConnectError as exc:
         raise httpx.ConnectError(str(exc), request=request) from None
 
@@ -120,6 +146,40 @@ def _client(timeout_seconds: float) -> httpx.AsyncClient:
     )
 
 
+def _transient(exc: httpx.HTTPError) -> bool:
+    """Whether a second try could succeed: the network or the origin failed, not the URL."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+        return code >= 500 or code in {408, 429}
+    if isinstance(exc, (_RefusedHop, httpx.UnsupportedProtocol)) or isinstance(exc.__cause__, _RefusedAddress):
+        return False
+    return isinstance(exc, httpx.TransportError)
+
+
+def _reason(exc: httpx.HTTPError) -> str:
+    # httpx's timeouts say nothing (str() is ""); the type is what tells a stall from a refusal.
+    text = str(exc)
+    return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
+
+
+async def _fetch_with_retry(url_name: str, fetch):
+    """``fetch()``, once more after a pause when it failed on the way (``_transient``)."""
+    for attempt in (1, 2):
+        try:
+            return await fetch()
+        except httpx.HTTPError as exc:
+            transient = _transient(exc)
+            if transient and attempt == 1:
+                _LOGGER.warning("%s fetch failed (%s); retrying once", url_name, _reason(exc))
+                await asyncio.sleep(RETRY_PAUSE_SECONDS)
+                continue
+            tries = " (tried twice)" if attempt == 2 else ""
+            raise DownloadError(
+                f"{url_name} could not be fetched{tries}: {_reason(exc)}", status_code=503 if transient else 400
+            ) from exc
+    raise AssertionError("unreachable")
+
+
 async def fetch_to_file(
     url: str,
     dest: Path,
@@ -133,31 +193,35 @@ async def fetch_to_file(
     ``dest`` is left only when it holds the whole body — half a file in a cache is worse than none.
     """
     dest.parent.mkdir(parents=True, exist_ok=True)
-    written = 0
-    too_large = False
-    try:
-        with dest.open("wb") as handle:
-            async with _client(timeout_seconds) as client:
-                async with client.stream("GET", url) as response:
-                    response.raise_for_status()
-                    async for chunk in response.aiter_bytes(CHUNK_BYTES):
-                        if written + len(chunk) > max_bytes:
-                            too_large = True
-                            break
-                        written += len(chunk)
-                        handle.write(chunk)
-    except httpx.HTTPError as exc:
-        _discard(dest)
-        # Hanging up on a body still arriving is the transport's complaint, not the caller's.
+
+    async def fetch() -> int:
+        written = 0
+        too_large = False
+        try:
+            with dest.open("wb") as handle:
+                async with _client(timeout_seconds) as client:
+                    async with client.stream("GET", url) as response:
+                        response.raise_for_status()
+                        async for chunk in response.aiter_bytes(CHUNK_BYTES):
+                            if written + len(chunk) > max_bytes:
+                                too_large = True
+                                break
+                            written += len(chunk)
+                            handle.write(chunk)
+        except httpx.HTTPError:
+            # Hanging up on a body still arriving is the transport's complaint, not the caller's.
+            if too_large:
+                raise _too_large(url_name, max_bytes) from None
+            raise
         if too_large:
-            raise _too_large(url_name, max_bytes) from None
-        raise DownloadError(f"{url_name} could not be fetched: {exc}") from exc
+            raise _too_large(url_name, max_bytes)
+        return written
+
+    try:
+        written = await _fetch_with_retry(url_name, fetch)
     except BaseException:
         _discard(dest)
         raise
-    if too_large:
-        _discard(dest)
-        raise _too_large(url_name, max_bytes)
     if not written:
         _discard(dest)
         raise DownloadError(f"{url_name} returned an empty response")
@@ -172,29 +236,34 @@ async def fetch_bytes(
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
 ) -> bytes:
     """The URL's bytes, for the step that reads bytes — a model, a decoder, a classifier."""
-    parts: list[bytes] = []
-    held = 0
-    too_large = False
-    try:
-        async with _client(timeout_seconds) as client:
-            async with client.stream("GET", url) as response:
-                response.raise_for_status()
-                async for chunk in response.aiter_bytes(CHUNK_BYTES):
-                    if held + len(chunk) > max_bytes:
-                        too_large = True
-                        break
-                    held += len(chunk)
-                    parts.append(chunk)
-    except httpx.HTTPError as exc:
-        # Hanging up on a body still arriving is the transport's complaint, not the caller's.
+
+    async def fetch() -> bytes:
+        parts: list[bytes] = []
+        held = 0
+        too_large = False
+        try:
+            async with _client(timeout_seconds) as client:
+                async with client.stream("GET", url) as response:
+                    response.raise_for_status()
+                    async for chunk in response.aiter_bytes(CHUNK_BYTES):
+                        if held + len(chunk) > max_bytes:
+                            too_large = True
+                            break
+                        held += len(chunk)
+                        parts.append(chunk)
+        except httpx.HTTPError:
+            # Hanging up on a body still arriving is the transport's complaint, not the caller's.
+            if too_large:
+                raise _too_large(url_name, max_bytes) from None
+            raise
         if too_large:
-            raise _too_large(url_name, max_bytes) from None
-        raise DownloadError(f"{url_name} could not be fetched: {exc}") from exc
-    if too_large:
-        raise _too_large(url_name, max_bytes)
-    if not held:
+            raise _too_large(url_name, max_bytes)
+        return b"".join(parts)
+
+    body = await _fetch_with_retry(url_name, fetch)
+    if not body:
         raise DownloadError(f"{url_name} returned an empty response")
-    return b"".join(parts)
+    return body
 
 
 def _too_large(url_name: str, max_bytes: int) -> DownloadError:

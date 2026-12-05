@@ -39,7 +39,11 @@ REPLY_FD_VARIABLE = "LZAI_REPLY_FD"
 
 
 class MediaInputError(ValueError):
-    """The request is invalid for the media runtime (HTTP 400)."""
+    """The request is invalid for the media runtime (HTTP 400; 503 for an input URL that may answer later)."""
+
+    def __init__(self, message: str, *, status_code: int = 400) -> None:
+        super().__init__(message)
+        self.status_code = status_code
 
 
 class MediaRuntimeError(RuntimeError):
@@ -728,7 +732,7 @@ class LipsyncStageRequest(BaseModel):
 
 
 async def fetch_reference(url: str, dest: Path) -> Path:
-    """Download the clone reference to ``dest``; a fetch failure is the caller's bad input."""
+    """Download the clone reference to ``dest``; a fetch failure is the caller's bad input, or a 503 to retry."""
     try:
         return await fetch_to_file(
             url,
@@ -738,7 +742,7 @@ async def fetch_reference(url: str, dest: Path) -> Path:
             timeout_seconds=REFERENCE_TIMEOUT_SECONDS,
         )
     except DownloadError as exc:
-        raise MediaInputError(str(exc)) from exc
+        raise MediaInputError(str(exc), status_code=exc.status_code) from exc
 
 
 class MediaRuntime:

@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import socket
 import threading
+import time
+from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpcore
 import httpx
 import pytest
 
+from . import downloads
 from .downloads import (
     DownloadError,
     _PublicOnlyBackend,
@@ -93,6 +97,87 @@ def test_an_empty_answer_is_the_callers_bad_url(local, origin, tmp_path):
         asyncio.run(fetch_to_file(f"{origin}/empty", tmp_path / "empty.mp3", 1 << 20))
 
 
+@pytest.fixture(name="unsteady")
+def _unsteady(monkeypatch):
+    """An origin that stalls the first GET of /stall past the client's timeout, answers /down with 503
+    every time and /gone with 404, and counts the GETs each path got."""
+    monkeypatch.setattr(downloads, "RETRY_PAUSE_SECONDS", 0.0)
+    hits: Counter[str] = Counter()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802  (BaseHTTPRequestHandler's name)
+            hits[self.path] += 1
+            if self.path == "/stall" and hits[self.path] == 1:
+                time.sleep(1.0)  # past the 0.3 s the tests fetch with
+            status = {"/down": 503, "/gone": 404}.get(self.path, 200)
+            with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(SAMPLE)))
+                self.end_headers()
+                self.wfile.write(SAMPLE)
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}", hits
+    server.shutdown()
+
+
+def test_a_stalled_fetch_is_tried_once_more(local, unsteady, tmp_path):
+    origin, hits = unsteady
+    assert asyncio.run(fetch_bytes(f"{origin}/stall", 1 << 20, timeout_seconds=0.3)) == SAMPLE
+    assert hits["/stall"] == 2
+    dest = tmp_path / "sample.mp3"
+    hits.clear()
+    assert asyncio.run(fetch_to_file(f"{origin}/stall", dest, 1 << 20, timeout_seconds=0.3)) == dest
+    assert dest.read_bytes() == SAMPLE
+    assert hits["/stall"] == 2
+
+
+def test_an_origin_down_twice_fails_retryable_and_says_why(local, unsteady, tmp_path):
+    origin, hits = unsteady
+    with pytest.raises(DownloadError, match=r"reference_url could not be fetched \(tried twice\): HTTPStatusError") as caught:
+        asyncio.run(fetch_bytes(f"{origin}/down", 1 << 20, url_name="reference_url"))
+    assert caught.value.status_code == 503
+    assert hits["/down"] == 2
+    with pytest.raises(DownloadError) as caught:
+        asyncio.run(fetch_to_file(f"{origin}/down", tmp_path / "x.mp3", 1 << 20))
+    assert caught.value.status_code == 503
+    assert not (tmp_path / "x.mp3").exists()
+
+
+def test_a_timeout_names_itself(local, monkeypatch):
+    # httpx's timeouts stringify to "": the message once read "reference_url could not be fetched: ".
+    class Silent(threading.Thread):
+        def run(self):
+            conn, _ = self.sock.accept()
+            time.sleep(2.0)
+            conn.close()
+
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen()
+    silent = Silent(daemon=True)
+    silent.sock = listener
+    silent.start()
+    monkeypatch.setattr(downloads, "RETRY_PAUSE_SECONDS", 0.0)
+    with pytest.raises(DownloadError, match=r"\(tried twice\): ReadTimeout") as caught:
+        asyncio.run(fetch_bytes(f"http://127.0.0.1:{listener.getsockname()[1]}/x", 1 << 20,
+                                url_name="reference_url", timeout_seconds=0.2))
+    assert caught.value.status_code == 503
+    listener.close()
+
+
+def test_a_url_the_origin_refuses_is_not_retried(local, unsteady):
+    origin, hits = unsteady
+    with pytest.raises(DownloadError, match="404") as caught:
+        asyncio.run(fetch_bytes(f"{origin}/gone", 1 << 20))
+    assert caught.value.status_code == 400
+    assert hits["/gone"] == 1
+
+
 def test_only_public_addresses_count_as_public():
     for address in ["127.0.0.1", "10.0.0.2", "192.168.1.20", "172.17.0.1", "100.64.0.3", "169.254.169.254",
                     "0.0.0.0", "192.0.2.1", "224.0.0.1", "::1", "fe80::1%eth0", "fd00::1", "::ffff:127.0.0.1",
@@ -103,8 +188,10 @@ def test_only_public_addresses_count_as_public():
 
 
 def test_a_url_on_this_machine_or_the_lan_is_refused(origin, tmp_path):
-    with pytest.raises(DownloadError, match="not a public address"):
+    with pytest.raises(DownloadError, match="not a public address") as caught:
         asyncio.run(fetch_bytes(f"{origin}/sample", 1 << 20, url_name="audio_url"))
+    # Refused, not failed: no second try, and no Taskflow retry.
+    assert caught.value.status_code == 400 and "tried twice" not in str(caught.value)
     with pytest.raises(DownloadError, match="not a public address"):
         asyncio.run(fetch_to_file(f"{origin}/sample", tmp_path / "x.mp3", 1 << 20))
     with pytest.raises(DownloadError, match="not a public address"):

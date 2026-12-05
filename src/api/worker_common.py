@@ -51,8 +51,9 @@ def error_response(exc: Exception) -> dict[str, Any]:
             "detail": exc.detail,
         }
     if isinstance(exc, DownloadError):
-        # The caller's URL, not this worker: retrying cannot help (as the in-process fetches answer).
-        return {"ok": False, "status_code": 400, "detail": str(exc)}
+        # 400 = the caller's URL, retrying cannot help; 503 = the origin failed twice, a later run may not
+        # (as the in-process fetches answer).
+        return {"ok": False, "status_code": exc.status_code, "detail": str(exc)}
     return {
         "ok": False,
         "status_code": 500,

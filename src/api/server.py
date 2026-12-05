@@ -4706,7 +4706,7 @@ async def _fetch_voxcpm_reference(reference_url: str) -> tuple[bytes, str]:
             reference_url, MAX_REFERENCE_BYTES, url_name="reference_url", timeout_seconds=30.0
         )
     except DownloadError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
     return audio, _voxcpm_reference_format(reference_url)
 
 
@@ -4715,7 +4715,7 @@ async def _fetch_voice_sample(reference_url: str, dest: Path) -> Path:
     try:
         return await fetch_voice_sample(reference_url, dest)
     except DownloadError as exc:
-        raise InferenceOperationError(400, str(exc)) from exc
+        raise InferenceOperationError(exc.status_code, str(exc)) from exc
 
 
 async def _fetch_media_bytes(url: str, url_name: str) -> bytes:
@@ -4723,7 +4723,7 @@ async def _fetch_media_bytes(url: str, url_name: str) -> bytes:
     try:
         return await fetch_bytes(url, MAX_MEDIA_BYTES, url_name=url_name)
     except DownloadError as exc:
-        raise InferenceOperationError(400, str(exc)) from exc
+        raise InferenceOperationError(exc.status_code, str(exc)) from exc
 
 
 def _voxcpm_reference_format(reference_url: str) -> str:
@@ -6885,7 +6885,7 @@ class LzTtsInferenceSession:
                 else:
                     result = await self._render_h3(operation, request_data, progress, cancelled)
             except MediaInputError as exc:
-                raise InferenceOperationError(400, str(exc)) from exc
+                raise InferenceOperationError(exc.status_code, str(exc)) from exc
         else:
             raise HTTPException(status_code=400, detail=f"Unsupported TTS operation: {operation}")
         return result
