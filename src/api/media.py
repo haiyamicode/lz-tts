@@ -1,6 +1,6 @@
 """Client for the media runtime process (src/media_runtime): generate-music, videogen, lipsync, imagegen.
 
-YuE2, YingMusic-SVC and ComfyUI/H3 run from their own venv (Python 3.11, torch 2.14, cu130), so
+YuE2, Seed-VC and ComfyUI/H3 run from their own venv (Python 3.11, torch 2.14, cu130), so
 the runtime cannot be a multiprocessing child like the speech and transcribe workers. The API
 spawns it with two pipes it opens first — one line of JSON per message — and talks to it over
 those: one request per task (``generate``, ``videogen``, ``lipsync``, ``imagegen``), its reply,
@@ -77,7 +77,7 @@ class MusicRequest(BaseModel):
 
     YuE2 writes the song from ``style`` and ``lyrics``; the length follows the lyrics sections (there is
     no duration, BPM or key parameter: put tempo and mood in ``style``, or give ``abc``).
-    Without ``reference_url`` the song is YuE2's render; with it, the lead vocal is re-voiced by YingMusic-SVC.
+    Without ``reference_url`` the song is YuE2's render; with it, the lead vocal is re-voiced by Seed-VC.
     ``instrumental``: no vocals. ``lyrics`` become optional (section tags alone set the structure; omitted,
     a standard intro-verse-chorus form), and BS-RoFormer removes any vocal YuE2 slips in.
     """

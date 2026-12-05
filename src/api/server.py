@@ -485,7 +485,7 @@ class TranscribeConfig(BaseModel):
 class MediaConfig(BaseModel):
     """The media runtime (src/media_runtime): its own venv and process, one GPU, one model group at a time.
 
-    ``music`` = YuE2 + YingMusic-SVC (``generate-music``), ``videogen`` = H3 video,
+    ``music`` = YuE2 + Seed-VC (``generate-music``), ``videogen`` = H3 video,
     ``lipsync`` = H3 lipsync, ``imagegen`` = H3 stills. Each enabled operation's task type is
     advertised to Taskflow.
     """
@@ -1663,7 +1663,7 @@ def _clear_media_scratch() -> None:
 
 
 def _ensure_media_runtime() -> MediaRuntime:
-    """YuE2 / YingMusic-SVC / ComfyUI-H3 in their own venv and process (music, videogen, lipsync)."""
+    """YuE2 / Seed-VC / ComfyUI-H3 in their own venv and process (music, videogen, lipsync)."""
     global _media_runtime
     if _media_runtime is None:
         config = _server_config.media
@@ -7081,7 +7081,7 @@ class LzTtsInferenceSession:
         progress: ProgressSink | None = None,
         cancelled: asyncio.Event | None = None,
     ) -> InferenceResult:
-        """YuE2 song from the style and lyrics; with ``reference_url``, the vocal is re-voiced by YingMusic-SVC.
+        """YuE2 song from the style and lyrics; with ``reference_url``, the vocal is re-voiced by Seed-VC.
         A staged song's ``revoice`` step re-voices the song its first step rendered (:class:`MusicRevoiceRequest`)."""
         config = _server_config.media
         if not config.music:

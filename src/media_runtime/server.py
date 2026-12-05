@@ -1,13 +1,13 @@
 """Media runtime: the child process that runs the music, videogen, lipsync and imagegen tasks.
 
 Runs from its own venv (src/media_runtime/.venv, Python 3.11, torch 2.14, cu130) so the
-YuE2, YingMusic and ComfyUI/H3 dependencies stay apart from lzai — the one reason this is a
+YuE2, Seed-VC and ComfyUI/H3 dependencies stay apart from lzai — the one reason this is a
 process of its own and not a worker thread. The lzai API spawns it with a channel of two pipes
 (``channel.py``), waits for the ``state`` message its models are loaded, and sends one request
 per task. Nothing listens on a port; the channel ends with either process.
 
 One model group holds the GPU at a time: YuE2 ("song"), BS-RoFormer +
-YingMusic-SVC ("voice"), or H3 (the retained ComfyUI executor + the helper
+Seed-VC ("voice"), or H3 (the retained ComfyUI executor + the helper
 models its jobs keep: ZipEnhancer, CTC, SyncNet/S3FD, glitch, RIFE). Videogen,
 lipsync and imagegen share the H3 group, so nothing unloads between them; only
 a music job releases it. Requests run one at a time.

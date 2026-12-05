@@ -1,6 +1,6 @@
 """BS-RoFormer vocal separation for the reference path.
 
-Splits a generated song into the lead vocal (which YingMusic converts) and the
+Splits a generated song into the lead vocal (which Seed-VC converts) and the
 accompaniment (mix minus vocal, so backing vocals and instruments are kept).
 Vendored model code lives in vendor/yingmusic/separation; the checkpoint and
 config are data/yingmusic-svc/bs_roformer.ckpt and config_bd_roformer.yaml.

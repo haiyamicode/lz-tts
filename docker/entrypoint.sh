@@ -41,7 +41,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 2b. Media runtime venv (src/media_runtime: YuE2 + YingMusic-SVC + ComfyUI/H3,
+# 2b. Media runtime venv (src/media_runtime: YuE2 + Seed-VC + ComfyUI/H3,
 #     Python 3.11, its own torch cu130). Separate lockfile and interpreter; the
 #     image's uv is system-python-only, so this sync lets uv fetch a managed
 #     3.11. The prebuilt pyworld / yue2-infer wheels come from

@@ -1,11 +1,18 @@
-"""YingMusic-SVC: convert a sung vocal toward the voice in a reference clip.
+"""Seed-VC singing (uvit-whisper-base f0 44k): convert a sung vocal toward the voice in a reference clip.
 
-The model code is vendored under vendor/yingmusic/svc (``my_inference``,
-``mm4``, ``hf_utils``, ``modules``). Its CLI and the Remix accompaniment step
-are removed; this module calls ``load_models_api`` and ``run_inference``
-directly. Weights (``YingMusic-SVC-full.pt``, ``YingMusic-SVC.yml``) and the
-offline Hugging Face cache (RMVPE, CAMPPlus, BigVGAN, Whisper) live in
-data/yingmusic-svc.
+The weights are Seed-VC's singing checkpoint (``DiT_seed_v2_uvit_whisper_base_f0_44k_bigvgan_pruned_ft_ema_v2.pth``
+with its config), run on YingMusic-SVC's code, a Seed-VC fork vendored under vendor/yingmusic/svc
+(``my_inference``, ``mm4``, ``hf_utils``, ``modules``). It loads them unchanged: the checkpoint layers it has no
+place for are ones Seed-VC never runs at inference either, and its additions (style residual, timbre shifter) stay
+off without their config keys. Its CLI and the Remix accompaniment step are removed; this module calls
+``load_models_api`` and ``run_inference`` directly. The weights and the offline Hugging Face cache (RMVPE,
+CAMPPlus, BigVGAN, Whisper) live in data/yingmusic-svc.
+
+Seed-VC replaced YingMusic-SVC's own checkpoint on 2026-12-06: on three production songs (Snoop Dogg, Miku,
+Taylor Swift voices) it came about as close to the voice in half the GPU time (50 steps against 100),
+closer on Miku and Taylor and further on Snoop. The YingMusic-era consonant blend (0.8 of the source vocal laid
+back where it sounds without pitch) went with it: on Seed-VC it pulled every song back toward YuE2's singer
+(ECAPA -0.04 Miku, -0.035 Taylor, -0.01 Snoop) for lyric errors that moved both ways.
 """
 
 from __future__ import annotations
@@ -18,49 +25,25 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 
-import numpy as np
 import soundfile as sf
 import torch
-import torchaudio
 
 from paths import VENDOR_SVC_DIR, YINGMUSIC_DIR
 
-#: How much of the source vocal comes back where it sounds but has no pitch (consonants, breath),
-#: which the converter blurs: on a Tsumugi A/B (2026-11-30) 0.8 took Whisper's lyric errors from
-#: three to two, and 1.0, the source alone there, was no better.
-PROTECT = 0.8
-#: Quieter than this a frame is silence, left to the converter.
-PROTECT_FLOOR_DB = -45.0
-#: The frames the source's pitch is read in: RMVPE gives one a hop of 10 ms.
-FRAMES_PER_SECOND = 100
+#: Seed-VC's singing checkpoint and its config, in data/yingmusic-svc.
+CHECKPOINT = "DiT_seed_v2_uvit_whisper_base_f0_44k_bigvgan_pruned_ft_ema_v2.pth"
+CONFIG = "config_dit_mel_seed_uvit_whisper_base_f0_44k.yml"
 
 
-def protect_unvoiced(converted: np.ndarray, source: np.ndarray, f0: np.ndarray, sample_rate: int, strength: float = PROTECT) -> np.ndarray:
-    """``converted`` with ``source`` blended back in by ``strength`` on its unvoiced frames that sound.
-
-    Both are mono at ``sample_rate`` and in time with each other; ``f0`` is the source's pitch, a value
-    a frame, 0 where it has none. The blend ramps in and out over a few frames, so it never clicks."""
-    n = min(len(converted), len(source))
-    converted, source = converted[:n], source[:n]
-    hop = sample_rate // FRAMES_PER_SECOND
-    frames = -(-n // hop)
-    rms = np.sqrt((np.pad(source, (0, frames * hop - n)).reshape(frames, hop) ** 2).mean(axis=1))
-    f0 = np.pad(np.asarray(f0, dtype=np.float32), (0, max(0, frames - len(f0))))[:frames]
-    unvoiced = ((f0 <= 1) & (rms > 10 ** (PROTECT_FLOOR_DB / 20))).astype(np.float32)
-    ramp = np.hanning(7)
-    weight = np.repeat(np.convolve(unvoiced, ramp / ramp.sum(), mode="same"), hop)[:n] * strength
-    return ((1 - weight) * converted + weight * source).astype(np.float32)
-
-
-class YingMusicConverter:
-    """YingMusic-SVC loaded once; ``convert`` is serialized by a lock."""
+class SeedVcConverter:
+    """Seed-VC singing loaded once; ``convert`` is serialized by a lock."""
 
     def __init__(
         self,
         model_dir: Path = YINGMUSIC_DIR,
         device: str = "cuda:0",
         fp16: bool = True,
-        diffusion_steps: int = 100,
+        diffusion_steps: int = 50,
     ):
         self.model_dir = Path(model_dir)
         self.device = device
@@ -72,15 +55,14 @@ class YingMusicConverter:
 
     def _args(self, **extra) -> argparse.Namespace:
         args = argparse.Namespace(
-            checkpoint=str(self.model_dir / "YingMusic-SVC-full.pt"),
-            config=str(self.model_dir / "YingMusic-SVC.yml"),
+            checkpoint=str(self.model_dir / CHECKPOINT),
+            config=str(self.model_dir / CONFIG),
             cuda=self.device.split(":", 1)[-1] if ":" in self.device else 0,
             fp16=self.fp16,
             diffusion_steps=self.diffusion_steps,
             length_adjust=1.0,
-            # How hard the reference's timbre is pushed. On a Tsumugi A/B (2026-11-30) 1.0 came closest
-            # to her (CAM++ 0.83 against 0.80 at the vendor's 0.7) with no more lyric errors; 0.4 had more.
-            inference_cfg_rate=1.0,
+            # Seed-VC's singing recipe: 50 steps at CFG 0.7.
+            inference_cfg_rate=0.7,
             f0_condition=True,
             semi_tone_shift=None,
         )
@@ -114,7 +96,7 @@ class YingMusicConverter:
         ``on_progress(frames, total)`` is told how much of the vocal is converted, from 0 once its conditioning is ready."""
         self.load()
         out_path = Path(out_path)
-        with self._lock, tempfile.TemporaryDirectory(prefix="ymsvc-") as scratch:
+        with self._lock, tempfile.TemporaryDirectory(prefix="seedvc-") as scratch:
             args = self._args(
                 source=str(source_path),
                 target=str(reference_path),
@@ -125,16 +107,5 @@ class YingMusicConverter:
             produced = self._mi.run_inference(args, self._bundle, device=torch.device(self.device), on_progress=on_progress)
             converted, sample_rate = sf.read(produced, dtype="float32")
             out_path.parent.mkdir(parents=True, exist_ok=True)
-            sf.write(str(out_path), self._protect(converted, sample_rate, source_path), sample_rate, subtype="FLOAT")
+            sf.write(str(out_path), converted, sample_rate, subtype="FLOAT")
         return out_path
-
-    def _protect(self, converted: np.ndarray, sample_rate: int, source_path: str | Path) -> np.ndarray:
-        """The converted vocal with the source's consonants laid back in (protect_unvoiced)."""
-        source, source_rate = sf.read(str(source_path), dtype="float32", always_2d=True)
-        source = source.mean(axis=1)
-        if source_rate != sample_rate:
-            source = torchaudio.functional.resample(torch.from_numpy(source), source_rate, sample_rate).numpy()
-        f0_fn = self._bundle[2]
-        wave_16k = torchaudio.functional.resample(torch.from_numpy(source), sample_rate, 16000)
-        f0 = np.asarray(f0_fn(wave_16k.to(self.device), thred=0.03))
-        return protect_unvoiced(converted, source, f0, sample_rate)

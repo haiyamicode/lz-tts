@@ -1,10 +1,10 @@
-"""generate-music: YuE2 song, then YingMusic-SVC when there is a clone reference.
+"""generate-music: YuE2 song, then Seed-VC when there is a clone reference.
 
 Without a reference the song is the YuE2 render, untouched.
 Instrumental: YuE2 renders the song from section tags alone, and BS-RoFormer's
 accompaniment (the mix less any vocal that slipped in) is the result.
 With a reference: YuE2 renders the song, BS-RoFormer splits the lead vocal
-from the rest, YingMusic-SVC re-voices the vocal toward the reference, and the
+from the rest, Seed-VC re-voices the vocal toward the reference, and the
 converted vocal is mixed back over the accompaniment. A staged job does that in two
 steps, each a task of its own so other jobs take turns between them: the song
 (no reference), then ``revoice`` on the song it rendered.
@@ -13,6 +13,7 @@ steps, each a task of its own so other jobs take turns between them: the song
 from __future__ import annotations
 
 import contextlib
+import functools
 import gc
 import shutil
 import tempfile
@@ -30,7 +31,7 @@ import cancel
 import progress
 from separation import SAMPLE_RATE, VocalSeparator
 from song import SongRequest, YuE2Song
-from voice_convert import YingMusicConverter
+from voice_convert import SeedVcConverter
 
 PEAK_CEILING = 0.98
 
@@ -43,15 +44,31 @@ CONVERTING = "convert"
 MIXING = "mix"
 
 
-def revoice_seconds(song_seconds: float) -> dict[str, float]:
-    """What re-voicing a song this long should take, step by step."""
+#: Seed-VC converts in 30 s windows that each start with the reference (its first 25 s at most), so a
+#: longer reference leaves less of every window for the vocal and the same song takes more windows.
+WINDOW_SECONDS = 30.0
+REFERENCE_SECONDS = 25.0
+
+
+def revoice_seconds(song_seconds: float, reference_seconds: float = REFERENCE_SECONDS) -> dict[str, float]:
+    """What re-voicing a song this long toward a reference this long should take, step by step."""
+    window = WINDOW_SECONDS - min(reference_seconds, REFERENCE_SECONDS) - 0.2  # 0.2 s of each is the crossfade
     return {
         # BS-RoFormer: the song read in, then 0.09-0.11 s a second of it (5.1 s, 16.9 s).
         SPLITTING: 2.0 + 0.1 * song_seconds,
-        # YingMusic-SVC: its conditioning (1 s), then 0.7 s a second of vocal (31.7 s, 132 s).
-        CONVERTING: 1.0 + 0.7 * song_seconds,
+        # Seed-VC, 50 steps on the 3090: 4 s a window and 0.07 s a second of vocal. A 25 s reference:
+        # 39.6 s for a 46 s song, 201.6 s for 225 s; a 10 s one: 12 s, 57 s.
+        CONVERTING: 0.07 * song_seconds + 4.0 * song_seconds / window,
         MIXING: 0.1 + 0.003 * song_seconds,
     }
+
+
+def _reference_seconds(path: Path) -> float:
+    """How long the reference is; one soundfile cannot read (the converter's loader can) counts as the longest."""
+    try:
+        return sf.info(str(path)).duration
+    except sf.LibsndfileError:
+        return REFERENCE_SECONDS
 
 
 def _counted(timeline: progress.Timeline, phase: str):
@@ -69,7 +86,7 @@ def _counted(timeline: progress.Timeline, phase: str):
 class RenderResult:
     path: Path
     seed: int | None  # None for a revoice, which renders no song of its own
-    mode: str  # "prompt" (YuE2 only), "clone" (YuE2 + YingMusic-SVC) or "instrumental" (YuE2 + BS-RoFormer)
+    mode: str  # "prompt" (YuE2 only), "clone" (YuE2 + Seed-VC) or "instrumental" (YuE2 + BS-RoFormer)
 
 
 def mix_over_accompaniment(vocal_path: Path, accompaniment: np.ndarray, out_path: Path) -> Path:
@@ -107,7 +124,7 @@ def write_accompaniment(accompaniment: np.ndarray, out_path: Path) -> Path:
 
 
 class MusicPipeline:
-    """One model group on the GPU at a time: YuE2 ("song"), BS-RoFormer + YingMusic-SVC ("voice"),
+    """One model group on the GPU at a time: YuE2 ("song"), BS-RoFormer + Seed-VC ("voice"),
     or BS-RoFormer alone ("split", for an instrumental).
 
     YuE2 peaks near 11 GB and the voice models take ~8 GB; one group at a time keeps the
@@ -118,7 +135,7 @@ class MusicPipeline:
     def __init__(self, device: str = "cuda:0", fp16: bool = True):
         self.song = YuE2Song(device=device)
         self.separator = VocalSeparator(device=device)
-        self.converter = YingMusicConverter(device=device, fp16=fp16)
+        self.converter = SeedVcConverter(device=device, fp16=fp16)
         self._resident: str | None = None
         self._lock = threading.Lock()
 
@@ -177,7 +194,7 @@ class MusicPipeline:
                 after = lambda seconds: {SPLITTING: revoice_seconds(seconds)[SPLITTING]}  # noqa: E731
             elif reference_path is not None:
                 then = ("voice",)
-                after = revoice_seconds
+                after = functools.partial(revoice_seconds, reference_seconds=_reference_seconds(reference_path))
             else:
                 then, after = (), lambda seconds: {}  # noqa: E731
             song_seconds = YuE2Song.estimate(request)[1]
@@ -220,7 +237,8 @@ class MusicPipeline:
         song_path = Path(song_path)
         with self._lock, tempfile.TemporaryDirectory(prefix="revoice-", dir=output_dir) as work_dir:
             seconds = sf.info(str(song_path)).duration
-            timeline = progress.Timeline([*self._loads("voice"), *revoice_seconds(seconds).items()])
+            phases = revoice_seconds(seconds, _reference_seconds(reference_path))
+            timeline = progress.Timeline([*self._loads("voice"), *phases.items()])
             final = self._revoice(song_path, reference_path, Path(work_dir), output_dir / "song.wav", timeline)
             timeline.finish()
             return RenderResult(path=final, seed=None, mode="clone")
@@ -228,7 +246,7 @@ class MusicPipeline:
     def _revoice(
         self, song_path: Path, reference_path: Path, work: Path, final: Path, timeline: progress.Timeline
     ) -> Path:
-        """BS-RoFormer splits the lead vocal off, YingMusic-SVC converts it, and it goes back over the rest."""
+        """BS-RoFormer splits the lead vocal off, Seed-VC converts it, and it goes back over the rest."""
         self._activate("voice", timeline)
         started = time.monotonic()
         with timeline.phase(SPLITTING):
