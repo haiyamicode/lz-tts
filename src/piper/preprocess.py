@@ -718,6 +718,9 @@ def _korean_g2p():
     if _KOREAN_G2P is None:
         from g2pk import G2p
 
+        from ..multilingual_splitter.mecab_ko_dic_compat import ensure_mecab_ko_dic
+
+        ensure_mecab_ko_dic()
         _KOREAN_G2P = G2p()
     return _KOREAN_G2P
 

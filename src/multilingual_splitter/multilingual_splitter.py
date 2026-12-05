@@ -14,6 +14,8 @@ import regex
 import unicodedataplus as udp
 from wordfreq import tokenize
 
+from .mecab_ko_dic_compat import ensure_mecab_ko_dic
+
 
 @dataclass
 class Segment:
@@ -1168,6 +1170,7 @@ class MultilingualSplitter:
                 )
             else:
                 # Script valid for main language - tokenize and detect per token
+                ensure_mecab_ko_dic()
                 try:
                     tokens = tokenize(seg_text, main_lang)
                 except (ValueError, KeyError):
