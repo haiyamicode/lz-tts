@@ -1270,6 +1270,13 @@ def _completed_settlement(lease: dict[str, Any], result: dict[str, Any]) -> dict
     }
 
 
+def _error_message(error: BaseException) -> str:
+    """The exception's type and text. Network errors (httpx.ReadError) often have no text,
+    which Taskflow shows as a bare "Remote worker failed"."""
+    text = str(error).strip()
+    return f"{type(error).__name__}: {text}" if text else type(error).__name__
+
+
 def _failed_settlement(
     lease: dict[str, Any], error: BaseException, *, retry: bool
 ) -> dict[str, Any]:
@@ -1278,7 +1285,7 @@ def _failed_settlement(
         "token": lease["leaseToken"],
         "outcome": "failed",
         "retry": retry,
-        "error": {"message": str(error), "data": {"type": type(error).__name__}},
+        "error": {"message": _error_message(error), "data": {"type": type(error).__name__}},
     }
 
 
