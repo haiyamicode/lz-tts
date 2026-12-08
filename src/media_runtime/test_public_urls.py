@@ -14,14 +14,15 @@ import public_urls
 
 @pytest.fixture(name="origin")
 def _origin():
-    """A loopback server that answers anything with ``ok``."""
+    """A loopback server that answers /ua with the User-Agent it was asked with, and anything else with ``ok``."""
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802  (BaseHTTPRequestHandler's name)
+            body = self.headers.get("User-Agent", "").encode() if self.path == "/ua" else b"ok"
             self.send_response(200)
-            self.send_header("Content-Length", "2")
+            self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(b"ok")
+            self.wfile.write(body)
 
         def log_message(self, *args):
             pass
@@ -66,3 +67,12 @@ def test_local_tests_can_lift_it(origin, monkeypatch):
     monkeypatch.setenv("LZAI_ALLOW_PRIVATE_URLS", "1")
     with public_urls.urlopen(Request(f"{origin}/sample"), timeout=5) as response:
         assert response.read() == b"ok"
+
+
+def test_a_fetch_says_who_it_is_unless_it_says_otherwise(origin, monkeypatch):
+    # Wikimedia answers urllib's default User-Agent with a 403.
+    monkeypatch.setenv("LZAI_ALLOW_PRIVATE_URLS", "1")
+    with public_urls.urlopen(Request(f"{origin}/ua"), timeout=5) as response:
+        assert response.read() == public_urls.USER_AGENT.encode()
+    with public_urls.urlopen(Request(f"{origin}/ua", headers={"User-Agent": "mine/1.0"}), timeout=5) as response:
+        assert response.read() == b"mine/1.0"

@@ -35,11 +35,16 @@ def _local(monkeypatch):
 
 @pytest.fixture(name="origin")
 def _origin():
-    """A server that answers /sample with the clip, /huge with far more, and /empty with nothing."""
+    """A server that answers /sample with the clip, /huge with far more, /empty with nothing, and /ua with
+    the User-Agent it was asked with."""
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):  # noqa: N802  (BaseHTTPRequestHandler's name)
-            body = {"/sample": SAMPLE, "/empty": b""}.get(self.path)
+            body = {
+                "/sample": SAMPLE,
+                "/empty": b"",
+                "/ua": self.headers.get("User-Agent", "").encode(),
+            }.get(self.path)
             self.send_response(200)
             if body is None:
                 # Chunked and endless: a cap that only reads Content-Length would never see this.
@@ -70,6 +75,11 @@ def test_a_file_is_fetched_to_where_it_is_read_from(local, origin, tmp_path):
 
     assert result == dest
     assert dest.read_bytes() == SAMPLE
+
+
+def test_a_fetch_says_who_it_is(local, origin):
+    # Wikimedia answers httpx's default User-Agent with a 403.
+    assert asyncio.run(fetch_bytes(f"{origin}/ua", 1 << 10)) == downloads.USER_AGENT.encode()
 
 
 def test_a_file_past_its_size_is_refused_without_being_kept(local, origin, tmp_path):
