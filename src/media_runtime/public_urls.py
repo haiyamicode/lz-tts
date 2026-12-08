@@ -20,6 +20,10 @@ from typing import Any
 from urllib.error import URLError
 from urllib.parse import urlsplit
 
+#: Who fetches, as hosts ask a client to say: some (Wikimedia's) answer urllib's default with a 403.
+#: The same as ``api.downloads.USER_AGENT``. A request that names its own keeps it.
+USER_AGENT = "LazybirdBot/1.0 (+https://www.lazybird.app)"
+
 
 class RefusedURL(URLError):
     """A URL this module will not fetch (not public, not http(s)): the caller's, never worth a retry.
@@ -114,6 +118,7 @@ class _PublicRedirects(urllib.request.HTTPRedirectHandler):
 
 
 _OPENER = urllib.request.build_opener(_PublicHTTPHandler, _PublicHTTPSHandler, _PublicRedirects)
+_OPENER.addheaders = [("User-Agent", USER_AGENT)]
 
 
 def urlopen(request: urllib.request.Request, timeout: float) -> http.client.HTTPResponse:

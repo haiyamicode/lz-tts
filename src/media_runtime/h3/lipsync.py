@@ -877,7 +877,7 @@ def _download_url(job_id: str, url: str, path: Path, *, input_name: str, kind: s
     for attempt in (1, 2):
         written = 0
         try:
-            with public_urls.urlopen(Request(url, headers={"User-Agent": "lzai-media/1.0"}), timeout=120) as response:
+            with public_urls.urlopen(Request(url, headers={"User-Agent": public_urls.USER_AGENT}), timeout=120) as response:
                 with path.open("wb") as file:
                     while chunk := response.read(1024 * 1024):
                         written += len(chunk)

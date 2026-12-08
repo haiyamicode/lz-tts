@@ -26,6 +26,10 @@ from pathlib import Path
 import httpcore
 import httpx
 
+#: Who fetches, as hosts ask a client to say: some (Wikimedia's) answer an HTTP library's default
+#: with a 403. The same as ``media_runtime.public_urls.USER_AGENT`` and the API's own fetches.
+USER_AGENT = "LazybirdBot/1.0 (+https://www.lazybird.app)"
+
 #: A voice reference is one clean take of someone speaking; nothing that long needs more.
 MAX_REFERENCE_BYTES = 30 * 1024 * 1024
 #: A raw voice sample for voice-enhance: whatever the app lets a user upload (lazybird
@@ -131,7 +135,7 @@ async def _refuse_private_hop(request: httpx.Request) -> None:
 def _client(timeout_seconds: float) -> httpx.AsyncClient:
     """A client that follows redirects but only ever reaches public addresses (module docstring)."""
     if _private_allowed():
-        return httpx.AsyncClient(follow_redirects=True, timeout=timeout_seconds)
+        return httpx.AsyncClient(follow_redirects=True, timeout=timeout_seconds, headers={"User-Agent": USER_AGENT})
     transport = httpx.AsyncHTTPTransport()
     pool = getattr(transport, "_pool", None)
     if not isinstance(getattr(pool, "_network_backend", None), httpcore.AsyncNetworkBackend):
@@ -141,6 +145,7 @@ def _client(timeout_seconds: float) -> httpx.AsyncClient:
     return httpx.AsyncClient(
         follow_redirects=True,
         timeout=timeout_seconds,
+        headers={"User-Agent": USER_AGENT},
         transport=transport,
         event_hooks={"request": [_refuse_private_hop]},
     )
