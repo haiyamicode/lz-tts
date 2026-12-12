@@ -7,6 +7,26 @@ set -eu
 cd /app
 
 # ---------------------------------------------------------------------------
+# 0. Machine check (LZAI_MACHINE_CHECK=1, rented replicas): before ~90 GB of
+#    models land on this machine, measure its disk, RAM and GPU against the
+#    LZAI_MACHINE_MIN_* floors (src/machine_check.py) and serve the verdict on
+#    $PORT at /maydeploy/machine-check. maydeploy bans a machine that fails
+#    and moves the replica to another one; until it does, nothing downloads.
+#    The check's server answers until the worker takes the port (step 3).
+# ---------------------------------------------------------------------------
+MACHINE_CHECK_PID=""
+if [ "${LZAI_MACHINE_CHECK:-0}" = "1" ]; then
+    rm -f "${LZAI_MACHINE_CHECK_RESULT:-/tmp/lzai-machine-check.json}"
+    python3 -m src.machine_check serve &
+    MACHINE_CHECK_PID=$!
+    if ! python3 -m src.machine_check wait "$MACHINE_CHECK_PID"; then
+        echo "[bootstrap] machine check failed: not downloading; waiting to be moved to another machine"
+        wait "$MACHINE_CHECK_PID" || true
+        exit 1
+    fi
+fi
+
+# ---------------------------------------------------------------------------
 # 1. Model artifacts + runtime wheels from Wasabi S3.
 #    Must run BEFORE uv sync: uv.lock resolves flash-attn from
 #    data/runtime-wheels/. Per-file ETag checks make re-runs cheap.
@@ -89,5 +109,10 @@ fi
 # ---------------------------------------------------------------------------
 # 3. Hand off to the service command (default: lzai-worker, like pm2).
 #    The worker serves /health itself on PORT; no separate health server needed.
+#    The machine check's server gives the port up first.
 # ---------------------------------------------------------------------------
+if [ -n "$MACHINE_CHECK_PID" ]; then
+    kill "$MACHINE_CHECK_PID" 2>/dev/null || true
+    wait "$MACHINE_CHECK_PID" 2>/dev/null || true
+fi
 exec "$@"

@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from .api.media import MediaInputError, MediaRuntime, MediaRuntimeError
+from .api import media
+from .api.media import MediaInputError, MediaRuntime, MediaRuntimeError, MediaStalled
 
 RUNTIME_DIR = Path(__file__).resolve().parent / "media_runtime"
 
@@ -56,8 +57,16 @@ def leave(body):
     os._exit(1)
 
 
+def steps(body):
+    with progress.job(body["job_id"]):
+        for index in range(int(body["steps"])):
+            time.sleep(float(body["every"]))
+            progress.report("rendering", index + 1, int(body["steps"]))
+    return {{"steps": int(body["steps"])}}
+
+
 channel.serve({{"echo": echo, "refuse": refuse, "crash": crash, "report": report,
-              "wait": wait, "leave": leave}})
+              "wait": wait, "leave": leave, "steps": steps}})
 """
 
 
@@ -181,3 +190,50 @@ def test_a_runtime_that_cannot_load_is_not_asked(tmp_path):
             await asyncio.to_thread(runtime.stop)
 
     asyncio.run(run())
+
+
+def test_a_silent_runtime_stalls_the_job_and_is_restarted(tmp_path, monkeypatch):
+    """No reply and no progress for stall_seconds: the job fails long before its budget, and a
+    runtime that does not stop the job (this one ignores cancels) is restarted off the GPU."""
+    monkeypatch.setattr(media, "CANCEL_GRACE_SECONDS", 0.5)
+    runtime = _runtime(tmp_path)
+
+    async def run():
+        try:
+            started = asyncio.get_running_loop().time()
+            with pytest.raises(MediaStalled, match="made no progress for 1 s"):
+                await runtime.request("wait", {"seconds": 60, "job_id": "stuck"}, 60.0, stall_seconds=1.0)
+            return asyncio.get_running_loop().time() - started, runtime._process
+        finally:
+            await asyncio.to_thread(runtime.stop)
+
+    elapsed, process = asyncio.run(run())
+    assert elapsed < 10
+    assert process is None
+
+
+def test_a_job_that_keeps_reporting_is_not_stalled(tmp_path):
+    """Progress resets the quiet: a job longer than stall_seconds that reports as it goes finishes."""
+    runtime = _runtime(tmp_path)
+
+    async def run():
+        try:
+            return await runtime.request(
+                "steps", {"steps": 5, "every": 0.6, "job_id": "busy"}, 60.0, stall_seconds=2.0
+            )
+        finally:
+            await asyncio.to_thread(runtime.stop)
+
+    assert asyncio.run(run()) == {"steps": 5}
+
+
+def test_without_stall_seconds_a_quiet_job_runs_to_its_reply(tmp_path):
+    runtime = _runtime(tmp_path)
+
+    async def run():
+        try:
+            return await runtime.request("wait", {"seconds": 1.5}, 30.0)
+        finally:
+            await asyncio.to_thread(runtime.stop)
+
+    assert asyncio.run(run()) == {}

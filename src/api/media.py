@@ -21,6 +21,7 @@ import signal
 import shutil
 import subprocess
 import threading
+import time
 from pathlib import Path
 from typing import Any, Literal
 
@@ -52,6 +53,16 @@ class MediaRuntimeError(RuntimeError):
 
 class MediaCancelled(MediaRuntimeError):
     """The job was cancelled (its lease released) and the runtime stopped rendering it."""
+
+
+class MediaStalled(MediaRuntimeError):
+    """The runtime said nothing at all for ``stall_seconds`` while the job was waiting on it.
+
+    A rendering job reports every sampler step and every chunk; a runtime that goes quiet is stuck
+    (2026-12-12: a rented machine paging the H3 weights from its disk, a lipsync that never got
+    to its first step while the 2 h lipsync budget ran). The job is stopped and fails, so its
+    task is retried, instead of holding the GPU and its user until the whole budget is spent.
+    """
 
 
 #: How long a cancelled job may take to stop: the runtime checks between model ops and sampler steps.
@@ -785,6 +796,8 @@ class MediaRuntime:
         #: What the child last said about its models, and the wait for it to say anything at all.
         self._state: dict[str, Any] = {"status": "starting", "reason": "spawning"}
         self._settled: asyncio.Future | None = None
+        #: When the child last said anything (a reply, its state, any job's progress), monotonic.
+        self._last_heard = time.monotonic()
 
     def _start(self) -> None:
         self.stop()
@@ -885,6 +898,7 @@ class MediaRuntime:
 
     def _deliver(self, message: dict[str, Any]) -> None:
         """One message from the child, on the loop."""
+        self._last_heard = time.monotonic()
         if "progress" in message:
             body = message["progress"]
             if isinstance(body, dict) and "jobId" in body and "stage" in body:
@@ -953,6 +967,7 @@ class MediaRuntime:
         body: dict[str, Any],
         timeout_seconds: float,
         cancelled: asyncio.Event | None = None,
+        stall_seconds: float | None = None,
     ) -> dict[str, Any]:
         """Run one task on the runtime and wait for its reply; an ``input`` error is the caller's.
 
@@ -960,6 +975,11 @@ class MediaRuntime:
         was released), the request times out, or the caller is cancelled, the runtime is told to stop
         the job (``body["job_id"]``). It answers with a ``cancelled`` error once it has, raised as
         :class:`MediaCancelled`.
+
+        With ``stall_seconds``, a runtime that says nothing at all for that long — no reply, no
+        progress from any job — is stuck: the job is stopped and :class:`MediaStalled` raised. A
+        runtime that does not stop it within the cancel grace is restarted, since it still holds
+        the GPU.
         """
         await self.ensure_ready()
         loop = asyncio.get_running_loop()
@@ -969,18 +989,39 @@ class MediaRuntime:
         job_id = body.get("job_id")
         try:
             await asyncio.to_thread(self._send, {"id": request_id, "op": op, "body": body})
+            # The quiet is counted from this request on, not from before it was asked.
+            self._last_heard = time.monotonic()
+            deadline = loop.time() + timeout_seconds
+            stalled = False
             try:
-                if await self._reply_or_cancel(reply, cancelled, timeout_seconds):
-                    return reply.result()
+                while (remaining := deadline - loop.time()) > 0:
+                    wait_seconds = remaining
+                    if stall_seconds is not None:
+                        quiet = time.monotonic() - self._last_heard
+                        if quiet >= stall_seconds:
+                            stalled = True
+                            break
+                        wait_seconds = min(remaining, stall_seconds - quiet)
+                    if await self._reply_or_cancel(reply, cancelled, wait_seconds):
+                        return reply.result()
+                    if cancelled is not None and cancelled.is_set():
+                        break
             except asyncio.CancelledError:
                 self._cancel_job(job_id)
                 raise
+            if reply.done():
+                return reply.result()
             if cancelled is not None and cancelled.is_set():
                 self._cancel_job(job_id)
                 await self._stopped(reply, job_id)
                 raise MediaCancelled(f"media job {job_id} was cancelled")
             self._cancel_job(job_id)
             await self._stopped(reply, job_id)
+            if stalled:
+                if not reply.done():
+                    _LOGGER.warning("Restarting the media runtime: job %s is stuck and did not stop", job_id)
+                    await asyncio.to_thread(self.stop)
+                raise MediaStalled(f"media runtime {op} made no progress for {stall_seconds:.0f} s")
             raise MediaRuntimeError(f"media runtime {op} timed out after {timeout_seconds:.0f} s")
         finally:
             self._pending.pop(request_id, None)
