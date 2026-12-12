@@ -516,6 +516,10 @@ class MediaConfig(BaseModel):
     videogen_timeout_seconds: float = Field(default=1800.0, gt=0)
     lipsync_timeout_seconds: float = Field(default=7200.0, gt=0)
     imagegen_timeout_seconds: float = Field(default=900.0, gt=0)
+    # An H3 job (videogen, lipsync, imagegen) fails, and is retried, once the runtime has said nothing
+    # for this long: each sampler step and chunk reports progress, a cold model load takes ~2 min from
+    # a SATA SSD, so 10 min of silence is a stuck machine (2026-12-12), not a slow job. None = off.
+    h3_stall_seconds: float | None = Field(default=600.0, gt=0)
 
     def features(self) -> list[str]:
         return [name for name in ("music", "videogen", "lipsync", "imagegen") if getattr(self, name)]
@@ -7181,7 +7185,9 @@ class LzTtsInferenceSession:
                 "output_dir": str(scratch),
             }
             with listening_for_progress(body["job_id"], progress):
-                produced = await _ensure_media_runtime().request(feature, body, timeout, cancelled)
+                produced = await _ensure_media_runtime().request(
+                    feature, body, timeout, cancelled, stall_seconds=config.h3_stall_seconds
+                )
         except BaseException:
             shutil.rmtree(scratch, ignore_errors=True)
             raise
