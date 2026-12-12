@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import subprocess
 import sys
 import threading
@@ -58,9 +59,9 @@ def test_ram_is_what_the_container_may_use():
     assert ram is not None and ram > 0
 
 
-def _get(port: int, path: str) -> tuple[int, dict]:
+def _get(port: int, path: str, host: str = "127.0.0.1") -> tuple[int, dict]:
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=5) as res:
+        with urllib.request.urlopen(f"http://{host}:{port}{path}", timeout=5) as res:
             return res.status, json.loads(res.read())
     except urllib.error.HTTPError as err:
         return err.code, json.loads(err.read())
@@ -96,3 +97,25 @@ def test_wait_returns_the_verdict_or_fails_when_the_check_died(tmp_path, monkeyp
     gone.wait()
     assert machine_check.wait(gone.pid) == 1
     assert not os.path.exists(result)
+
+
+def test_on_an_ipv6_host_it_answers_over_ipv6_and_ipv4():
+    """SaladCloud's gateway reaches the container over IPv6 (the worker runs with HOST "::")."""
+    server = machine_check.make_server(0, machine_check._State(), "::")
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_address[1]
+    try:
+        assert _get(port, "/maydeploy/machine-check") == (200, {"status": "pending"})
+        if _has_ipv6_loopback():
+            assert _get(port, "/maydeploy/machine-check", "[::1]") == (200, {"status": "pending"})
+    finally:
+        server.shutdown()
+
+
+def _has_ipv6_loopback() -> bool:
+    try:
+        with socket.socket(socket.AF_INET6) as probe:
+            probe.bind(("::1", 0))
+        return True
+    except OSError:
+        return False
