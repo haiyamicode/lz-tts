@@ -10,7 +10,7 @@ on, the RAM the container may use and the GPU, and serves its verdict to maydepl
 
 Floors (env; 0 turns one off):
 - ``LZAI_MACHINE_MIN_DISK_MBPS`` (default 300): uncached reads, sequential and random 4 MiB, MB/s.
-  The home 3090 reads its models from a SATA SSD at ~450 MB/s and renders fine; a hard disk or a
+  The home box reads its models from a SATA SSD at ~530 MB/s and renders fine; a hard disk or a
   throttled virtual disk reads well under 300.
 - ``LZAI_MACHINE_MIN_RAM_GB`` (default 0): the RAM the container may use (its cgroup limit, else
   the host's), GiB.
@@ -29,6 +29,7 @@ import mmap
 import os
 import random
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -290,7 +291,21 @@ class _State:
         self.verdict = Verdict("pending")
 
 
-def make_server(port: int, state: _State) -> ThreadingHTTPServer:
+def make_server(port: int, state: _State, host: str = "") -> ThreadingHTTPServer:
+    """The verdict's server on ``host`` (the worker's own ``HOST``): an IPv6 address such as ``::``
+    listens on IPv6 and, where the kernel allows, IPv4 too (SaladCloud's gateway comes over IPv6)."""
+
+    class Server(ThreadingHTTPServer):
+        address_family = socket.AF_INET6 if ":" in host else socket.AF_INET
+
+        def server_bind(self) -> None:
+            if self.address_family == socket.AF_INET6:
+                try:
+                    self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+                except OSError:
+                    pass
+            super().server_bind()
+
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802 (http.server's name)
             path = self.path.split("?", 1)[0]
@@ -314,14 +329,14 @@ def make_server(port: int, state: _State) -> ThreadingHTTPServer:
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 (http.server's name)
             pass
 
-    return ThreadingHTTPServer(("", port), Handler)
+    return Server((host, port), Handler)
 
 
 def serve() -> None:
     """Serves the verdict on $PORT and measures; keeps serving until stopped (the entrypoint stops it)."""
     result_path().unlink(missing_ok=True)
     state = _State()
-    server = make_server(int(os.environ.get("PORT", "8000")), state)
+    server = make_server(int(os.environ.get("PORT", "8000")), state, os.environ.get("HOST", ""))
     threading.Thread(target=server.serve_forever, name="machine-check-http", daemon=True).start()
     directory = Path(os.environ.get("LZAI_MACHINE_CHECK_DIR", "/app/data"))
     size = int(float(os.environ.get("LZAI_MACHINE_CHECK_DISK_GB", "4")) * GIB)
