@@ -37,6 +37,7 @@ from .api.server import (
     set_status,
 )
 from .api.residency import ResidencySnapshot
+from .machine_fitness import unfit_task_types
 from .api.take_stream import Mp3Segment, Mp3Segmenter, mp3_duration_seconds
 from .api.worker_common import ChildWorkerDied
 from .process_guard import hard_exit
@@ -1665,6 +1666,12 @@ def _update_pull_task_types(taskflow: TaskflowWorker) -> None:
     waiting = [t for t in taskflow.task_types if t not in ready]
     if waiting:
         note = f" (waiting for model sets: {waiting})"
+    # Types a job showed this rented machine cannot run (src/machine_fitness): their retries go to
+    # another worker.
+    unfit = unfit_task_types()
+    if unfit:
+        ready = tuple(t for t in ready if t not in unfit)
+        note += f" (this machine cannot run {sorted(unfit)})"
     snapshot = residency_snapshot()
     taskflow.pull_sticky = False
     if snapshot is not None:
@@ -1704,7 +1711,7 @@ def _update_pull_task_types(taskflow: TaskflowWorker) -> None:
         _LOGGER.info("Pulling task types %s%s", list(ready), note)
         taskflow.pull_task_types = ready
         taskflow.swap_task_types = swap
-    taskflow.reported_state = worker_state(ready, waiting, snapshot, swap)
+    taskflow.reported_state = worker_state(ready, waiting, snapshot, swap, unfit)
 
 
 def worker_state(
@@ -1712,16 +1719,19 @@ def worker_state(
     waiting_for_models: list[str],
     snapshot: ResidencySnapshot | None,
     swap: tuple[str, ...] = (),
+    unfit: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """What the worker tells Taskflow about itself: the types it pulls when a group has room
-    (Taskflow's ``lastPull`` says what it last asked for), types still waiting for model sets
-    and, in on-demand mode, its engines."""
+    (Taskflow's ``lastPull`` says what it last asked for), types still waiting for model sets,
+    types this machine has shown it cannot run (with why) and, in on-demand mode, its engines."""
     state: dict[str, Any] = {
         "loadMode": "all" if snapshot is None else "on-demand",
         "pulling": list(pulling),
     }
     if waiting_for_models:
         state["waitingForModels"] = waiting_for_models
+    if unfit:
+        state["unfit"] = dict(sorted(unfit.items()))
     if swap:
         state["swapProbe"] = list(swap)
     if snapshot is not None:
