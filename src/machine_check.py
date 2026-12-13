@@ -210,13 +210,16 @@ def usable_ram_gb() -> float | None:
     return round(min(values) / GIB, 1) if values else None
 
 
-def gpu() -> tuple[str, float] | None:
-    """The first GPU's name and memory (GiB), from nvidia-smi; None without one."""
+def gpu() -> tuple[str, float] | tuple[str, float, float] | None:
+    """The first GPU's name, memory and memory free (GiB), from nvidia-smi; None without one.
+
+    The free memory is only told (detail, metrics), never judged: on a rented Windows box (SaladCloud
+    runs us in WSL2) the desktop holds part of the card, and an H3 job that runs out of it crawls."""
     if shutil.which("nvidia-smi") is None:
         return None
     try:
         out = subprocess.run(
-            ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
+            ["nvidia-smi", "--query-gpu=name,memory.total,memory.free", "--format=csv,noheader,nounits"],
             capture_output=True,
             text=True,
             timeout=30,
@@ -225,14 +228,24 @@ def gpu() -> tuple[str, float] | None:
     except (OSError, subprocess.SubprocessError):
         return None
     first = out.strip().splitlines()[0] if out.strip() else ""
-    name, _, mib = first.rpartition(",")
+    rest, _, free_mib = first.rpartition(",")
+    name, _, mib = rest.rpartition(",")
     try:
-        return name.strip(), round(float(mib) / 1024, 1)
+        total_gb = round(float(mib) / 1024, 1)
     except ValueError:
         return None
+    try:
+        return name.strip(), total_gb, round(float(free_mib) / 1024, 1)
+    except ValueError:
+        return name.strip(), total_gb
 
 
-def judge(floors: Floors, disk: DiskSpeed | None, ram_gb: float | None, card: tuple[str, float] | None) -> Verdict:
+def judge(
+    floors: Floors,
+    disk: DiskSpeed | None,
+    ram_gb: float | None,
+    card: tuple[str, float] | tuple[str, float, float] | None,
+) -> Verdict:
     """The verdict on what was measured: every floor not met is a reason to fail."""
     failures: list[str] = []
     parts: list[str] = []
@@ -262,7 +275,11 @@ def judge(floors: Floors, disk: DiskSpeed | None, ram_gb: float | None, card: tu
         failures.append(f"RAM {'unknown' if ram_gb is None else f'{ram_gb:.1f} GB'} < {floors.ram_gb:g} GB")
     if card is not None:
         metrics.update(gpu=card[0], vram_gb=card[1])
-        parts.append(f"GPU {card[0]} {card[1]:.1f} GB")
+        part = f"GPU {card[0]} {card[1]:.1f} GB"
+        if len(card) > 2:
+            metrics["vram_free_gb"] = card[2]
+            part += f" ({card[2]:.1f} GB free)"
+        parts.append(part)
     if floors.vram_gb > 0 and (card is None or card[1] < floors.vram_gb):
         failures.append(
             f"GPU memory {'unknown' if card is None else f'{card[1]:.1f} GB'} < {floors.vram_gb:g} GB"

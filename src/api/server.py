@@ -69,6 +69,7 @@ from .downloads import (
     fetch_bytes,
 )
 from .media import (
+    H3Pace,
     ImagegenRequest,
     LipsyncRequest,
     LipsyncStageRequest,
@@ -77,6 +78,7 @@ from .media import (
     MediaRuntime,
     MediaStalled,
     MediaTimedOut,
+    MediaTooSlow,
     MusicRequest,
     MusicRevoiceRequest,
     VideogenChainDecodeRequest,
@@ -523,6 +525,18 @@ class MediaConfig(BaseModel):
     # for this long: each sampler step and chunk reports progress, a cold model load takes ~2 min from
     # a SATA SSD, so 10 min of silence is a stuck machine (2026-12-12), not a slow job. None = off.
     h3_stall_seconds: float | None = Field(default=600.0, gt=0)
+    # On a rented machine (LZAI_MACHINE_CHECK=1), how fast an H3 job must sample, by operation: a job
+    # slower than this is stopped and retried elsewhere, and the machine stops taking H3 work and fails
+    # its machine check, so maydeploy bans it (src/machine_fitness). Our own boxes are never limited.
+    # imagegen (2026-12-13): healthy 3090s take 0.3-0.9 s a step (SaladCloud 12-06, 50 steps in
+    # 17-47 s; home 0.8 s) and 43-105 s from taking the GPU to the first step done; the bad machine
+    # took 590 s over its second step. videogen and lipsync have no limit until we have their numbers.
+    h3_pace: dict[Literal["videogen", "lipsync", "imagegen"], H3Pace] = Field(
+        default_factory=lambda: {"imagegen": H3Pace(first_step_seconds=300.0, step_seconds=30.0)}
+    )
+    # On a rented machine, render one still (machine_fitness.H3_TEST_STILL) under the imagegen pace before
+    # pulling any H3 work: a machine too slow for H3 fails the still instead of a customer's job.
+    h3_fitness_test: bool = True
 
     def features(self) -> list[str]:
         return [name for name in ("music", "videogen", "lipsync", "imagegen") if getattr(self, name)]
@@ -7187,12 +7201,14 @@ class LzTtsInferenceSession:
                 ),
                 "output_dir": str(scratch),
             }
+            # Only a rented machine is held to a pace: another machine can take its job.
+            pace = config.h3_pace.get(feature) if machine_fitness.replaceable() else None
             with listening_for_progress(body["job_id"], progress):
                 try:
                     produced = await _ensure_media_runtime().request(
-                        feature, body, timeout, cancelled, stall_seconds=config.h3_stall_seconds
+                        feature, body, timeout, cancelled, stall_seconds=config.h3_stall_seconds, pace=pace
                     )
-                except (MediaStalled, MediaTimedOut) as error:
+                except (MediaStalled, MediaTimedOut, MediaTooSlow) as error:
                     # A rented machine too slow for H3: it stops taking H3 work, so the retry goes to
                     # another worker, and fails its machine check, so maydeploy moves it (src/machine_fitness).
                     if machine_fitness.mark_unfit(machine_fitness.H3_TASK_TYPES, f"{operation}: {error}"):

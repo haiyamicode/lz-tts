@@ -10,7 +10,15 @@ from pathlib import Path
 import pytest
 
 from .api import media
-from .api.media import MediaInputError, MediaRuntime, MediaRuntimeError, MediaStalled, MediaTimedOut
+from .api.media import (
+    H3Pace,
+    MediaInputError,
+    MediaRuntime,
+    MediaRuntimeError,
+    MediaStalled,
+    MediaTimedOut,
+    MediaTooSlow,
+)
 
 RUNTIME_DIR = Path(__file__).resolve().parent / "media_runtime"
 
@@ -65,8 +73,20 @@ def steps(body):
     return {{"steps": int(body["steps"])}}
 
 
+def sample(body):
+    # Sampling runs as a sampler reports them: each run's steps, one step's time each (seconds).
+    with progress.job(body["job_id"]):
+        time.sleep(float(body.get("setup", 0)))
+        for run in body["runs"]:
+            for index, seconds in enumerate(run):
+                time.sleep(float(seconds))
+                progress.step(index + 1, len(run))
+            time.sleep(float(body.get("between", 0)))
+    return {{"runs": len(body["runs"])}}
+
+
 channel.serve({{"echo": echo, "refuse": refuse, "crash": crash, "report": report,
-              "wait": wait, "leave": leave, "steps": steps}})
+              "wait": wait, "leave": leave, "steps": steps, "sample": sample}})
 """
 
 
@@ -256,3 +276,89 @@ def test_a_job_that_reports_but_runs_out_its_budget_times_out(tmp_path, monkeypa
             await asyncio.to_thread(runtime.stop)
 
     asyncio.run(run())
+
+
+def test_a_job_that_samples_at_its_pace_finishes(tmp_path):
+    """Steps inside their limit, and the time between two sampling runs (a decode, the next chunk's
+    setup) longer than a step's limit: neither is too slow."""
+    runtime = _runtime(tmp_path)
+    pace = H3Pace(first_step_seconds=5.0, step_seconds=0.8)
+
+    async def run():
+        try:
+            return await runtime.request(
+                "sample",
+                {"job_id": "steady", "setup": 0.5, "runs": [[0.2] * 4, [0.2] * 4], "between": 1.5},
+                30.0,
+                stall_seconds=10.0,
+                pace=pace,
+            )
+        finally:
+            await asyncio.to_thread(runtime.stop)
+
+    assert asyncio.run(run()) == {"runs": 2}
+    assert runtime._paces == {}
+
+
+def test_a_step_slower_than_its_pace_stops_the_job_in_its_limit(tmp_path, monkeypatch):
+    """The 2026-12-13 machine: a fast first step, then one that never ends. The job fails as
+    MediaTooSlow within the step's limit (the stall would have waited out its silence), and a runtime
+    that does not stop it (this one ignores cancels) is restarted off the GPU."""
+    monkeypatch.setattr(media, "TOO_SLOW_GRACE_SECONDS", 0.5)
+    runtime = _runtime(tmp_path)
+
+    async def run():
+        try:
+            started = asyncio.get_running_loop().time()
+            with pytest.raises(MediaTooSlow, match="too slow: step 3/50 took over 1 s") as raised:
+                await runtime.request(
+                    "sample",
+                    {"job_id": "crawling", "runs": [[0.1, 0.1, 60] + [0.1] * 47]},
+                    60.0,
+                    stall_seconds=30.0,
+                    pace=H3Pace(first_step_seconds=10.0, step_seconds=1.0),
+                )
+            assert isinstance(raised.value, MediaRuntimeError)
+            return asyncio.get_running_loop().time() - started, runtime._process
+        finally:
+            await asyncio.to_thread(runtime.stop)
+
+    elapsed, process = asyncio.run(run())
+    assert elapsed < 5
+    assert process is None
+    assert runtime._paces == {}
+
+
+def test_a_job_that_never_reaches_its_first_step_is_too_slow(tmp_path, monkeypatch):
+    monkeypatch.setattr(media, "TOO_SLOW_GRACE_SECONDS", 0.5)
+    runtime = _runtime(tmp_path)
+
+    async def run():
+        try:
+            with pytest.raises(MediaTooSlow, match="no sampler step done 1 s after it started"):
+                await runtime.request(
+                    "sample",
+                    {"job_id": "loading", "setup": 60, "runs": [[0.1]]},
+                    60.0,
+                    stall_seconds=30.0,
+                    pace=H3Pace(first_step_seconds=1.0, step_seconds=1.0),
+                )
+        finally:
+            await asyncio.to_thread(runtime.stop)
+
+    asyncio.run(run())
+
+
+def test_without_a_pace_a_slow_step_is_only_slow(tmp_path):
+    """Our own boxes (no pace): a slow step is waited for."""
+    runtime = _runtime(tmp_path)
+
+    async def run():
+        try:
+            return await runtime.request(
+                "sample", {"job_id": "home", "runs": [[0.1, 1.5, 0.1]]}, 30.0, stall_seconds=10.0
+            )
+        finally:
+            await asyncio.to_thread(runtime.stop)
+
+    assert asyncio.run(run()) == {"runs": 1}

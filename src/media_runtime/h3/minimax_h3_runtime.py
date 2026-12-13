@@ -1378,6 +1378,12 @@ class _ProgressSink:
         return
 
 
+#: A sampler step at least this long is logged with the machine's state (a healthy imagegen step takes
+#: 0.3-0.9 s on a 3090, a videogen or lipsync one tens of seconds).
+SLOW_STEP_LOG_SECONDS = 10.0
+_last_step_at: float | None = None
+
+
 def _report_sampling_progress(value, total, preview_image=None, prompt_id=None, node_id=None) -> None:
     """One sampler step, as the job's progress: a clip is rendered in one window, step by step.
 
@@ -1391,8 +1397,19 @@ def _report_sampling_progress(value, total, preview_image=None, prompt_id=None, 
         raise InterruptProcessingException()
     if not total:
         return
-    if value in (1, total):
-        log_event("minimax_h3_sampling_progress", value=value, max=total)
+    global _last_step_at  # pylint: disable=global-statement
+    now = time.monotonic()
+    took = None if value == 1 or _last_step_at is None else now - _last_step_at
+    _last_step_at = now
+    if value in (1, total) or (took is not None and took >= SLOW_STEP_LOG_SECONDS):
+        # Every event carries the host's memory and the GPU's free memory (h3.compat.log_event): a slow
+        # step says what the machine looked like while it crawled.
+        log_event(
+            "minimax_h3_sampling_progress",
+            value=value,
+            max=total,
+            **({"step_seconds": round(took, 2)} if took is not None else {}),
+        )
     progress.step(int(value), int(total))
 
 
