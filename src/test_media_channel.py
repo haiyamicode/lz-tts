@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from .api import media
-from .api.media import MediaInputError, MediaRuntime, MediaRuntimeError, MediaStalled
+from .api.media import MediaInputError, MediaRuntime, MediaRuntimeError, MediaStalled, MediaTimedOut
 
 RUNTIME_DIR = Path(__file__).resolve().parent / "media_runtime"
 
@@ -237,3 +237,22 @@ def test_without_stall_seconds_a_quiet_job_runs_to_its_reply(tmp_path):
             await asyncio.to_thread(runtime.stop)
 
     assert asyncio.run(run()) == {}
+
+
+def test_a_job_that_reports_but_runs_out_its_budget_times_out(tmp_path, monkeypatch):
+    """Reporting keeps a job from stalling, not from its budget: past it the job is stopped, as
+    MediaTimedOut (a MediaRuntimeError, with the words callers always saw)."""
+    monkeypatch.setattr(media, "CANCEL_GRACE_SECONDS", 0.5)
+    runtime = _runtime(tmp_path)
+
+    async def run():
+        try:
+            with pytest.raises(MediaTimedOut, match="timed out after 2 s") as raised:
+                await runtime.request(
+                    "steps", {"steps": 20, "every": 0.5, "job_id": "slow"}, 2.0, stall_seconds=1.5
+                )
+            assert isinstance(raised.value, MediaRuntimeError)
+        finally:
+            await asyncio.to_thread(runtime.stop)
+
+    asyncio.run(run())

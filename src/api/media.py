@@ -65,6 +65,11 @@ class MediaStalled(MediaRuntimeError):
     """
 
 
+class MediaTimedOut(MediaRuntimeError):
+    """The job ran its whole budget (``timeout_seconds``) without finishing, though the runtime kept
+    reporting: the machine renders it, only far too slowly for it to be worth waiting on."""
+
+
 #: How long a cancelled job may take to stop: the runtime checks between model ops and sampler steps.
 CANCEL_GRACE_SECONDS = 60.0
 
@@ -1022,7 +1027,7 @@ class MediaRuntime:
                     _LOGGER.warning("Restarting the media runtime: job %s is stuck and did not stop", job_id)
                     await asyncio.to_thread(self.stop)
                 raise MediaStalled(f"media runtime {op} made no progress for {stall_seconds:.0f} s")
-            raise MediaRuntimeError(f"media runtime {op} timed out after {timeout_seconds:.0f} s")
+            raise MediaTimedOut(f"media runtime {op} timed out after {timeout_seconds:.0f} s")
         finally:
             self._pending.pop(request_id, None)
 

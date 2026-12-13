@@ -45,7 +45,8 @@ from ..multilingual_splitter.multilingual_splitter import CLD2_LANGUAGE_CODES
 from ..piper import PiperInference
 from ..piper.ipa_symbols import sparrow_ipa_symbols
 from ..heap_trim import IdleHeapTrimmer
-from .. import model_sets, server_config
+from .. import machine_fitness, model_sets, server_config
+from ..machine_check import CHECK_PATH as MACHINE_CHECK_PATH
 from ..process_guard import hard_exit
 from ..ctc_forced_alignment import CtcLanguageSpan
 from ..aligned_pauses import ResolvedPause, insert_resolved_pauses
@@ -74,6 +75,8 @@ from .media import (
     MediaCancelled,
     MediaInputError,
     MediaRuntime,
+    MediaStalled,
+    MediaTimedOut,
     MusicRequest,
     MusicRevoiceRequest,
     VideogenChainDecodeRequest,
@@ -7185,9 +7188,20 @@ class LzTtsInferenceSession:
                 "output_dir": str(scratch),
             }
             with listening_for_progress(body["job_id"], progress):
-                produced = await _ensure_media_runtime().request(
-                    feature, body, timeout, cancelled, stall_seconds=config.h3_stall_seconds
-                )
+                try:
+                    produced = await _ensure_media_runtime().request(
+                        feature, body, timeout, cancelled, stall_seconds=config.h3_stall_seconds
+                    )
+                except (MediaStalled, MediaTimedOut) as error:
+                    # A rented machine too slow for H3: it stops taking H3 work, so the retry goes to
+                    # another worker, and fails its machine check, so maydeploy moves it (src/machine_fitness).
+                    if machine_fitness.mark_unfit(machine_fitness.H3_TASK_TYPES, f"{operation}: {error}"):
+                        _LOGGER.warning(
+                            "This machine cannot run H3 (%s): it stops pulling %s and fails its machine check",
+                            error,
+                            sorted(machine_fitness.H3_TASK_TYPES),
+                        )
+                    raise
         except BaseException:
             shutil.rmtree(scratch, ignore_errors=True)
             raise
@@ -7389,8 +7403,8 @@ def create_app(config: ServerConfig | None = None, session: LzTtsInferenceSessio
     @app.middleware("http")
     async def api_key_auth_middleware(request: Request, call_next):
         # Health probes must work without credentials so the orchestrator can
-        # gate traffic on the worker's Taskflow readiness.
-        if request.url.path == "/health":
+        # gate traffic on the worker's Taskflow readiness; so must maydeploy's machine check.
+        if request.url.path in ("/health", MACHINE_CHECK_PATH):
             return await call_next(request)
         provided_api_key = _request_api_key(request)
         _scrub_api_key_query_param(request)
@@ -7411,6 +7425,15 @@ def create_app(config: ServerConfig | None = None, session: LzTtsInferenceSessio
             status_code=200 if info["status"] == "ok" else 503,
             content=info,
         )
+
+    @app.get(MACHINE_CHECK_PATH)
+    async def machine_check_verdict():
+        # The startup check's server gave this port up to the worker; maydeploy asks again here
+        # (recheckSeconds), and hears ``fail`` once a job has shown the machine unfit.
+        answer = machine_fitness.verdict()
+        if answer is None:
+            return JSONResponse(status_code=404, content={"error": "no machine check on this worker"})
+        return answer
 
     @app.post("/task/sync")
     async def sync_task(task: SyncTaskRequest):
