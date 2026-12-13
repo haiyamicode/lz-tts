@@ -70,8 +70,79 @@ class MediaTimedOut(MediaRuntimeError):
     reporting: the machine renders it, only far too slowly for it to be worth waiting on."""
 
 
+class MediaTooSlow(MediaRuntimeError):
+    """The job sampled far slower than its pace allows (:class:`H3Pace`): the machine is unfit for it.
+
+    2026-12-13: a rented RTX 3090 that passed its machine check took 590 s over one imagegen step that
+    the home 3090 takes in under a second, and a still waited 10 min for the stall to cut it off. A
+    pace limit cuts it off within the step's limit, and the retry goes to another worker.
+    """
+
+
 #: How long a cancelled job may take to stop: the runtime checks between model ops and sampler steps.
 CANCEL_GRACE_SECONDS = 60.0
+#: How long a job stopped for its pace may take to stop before the runtime is restarted: it checks the
+#: cancel between sampler steps, and its steps are the slow thing, so waiting longer only holds the GPU.
+TOO_SLOW_GRACE_SECONDS = 10.0
+
+
+class H3Pace(BaseModel):
+    """How fast an H3 job must go, from the runtime's own reports (``pace`` messages, src/media_runtime/progress.py).
+
+    ``first_step_seconds``: from the job taking the GPU to its first sampler step done (model loads, the
+    text encoder, any input fetched, and that first step). ``step_seconds``: each later step of a
+    sampling run. The time between two runs (a decode, the next chunk's setup) is not limited.
+    None = that limit is off.
+    """
+
+    model_config = {"extra": "forbid"}
+
+    first_step_seconds: float | None = Field(default=None, gt=0)
+    step_seconds: float | None = Field(default=None, gt=0)
+
+
+class _PaceWatch:
+    """Times one job's ``pace`` messages against its :class:`H3Pace`."""
+
+    def __init__(self, limits: H3Pace):
+        self.limits = limits
+        #: When the runtime started the job (it holds the GPU from then), monotonic; None while it waits.
+        self.started_at: float | None = None
+        #: The last sampler step: when it was done, its number, and the steps in its run.
+        self.step_at: float | None = None
+        self.step: tuple[int, int] | None = None
+        #: Set on every message, so the request waiting on the job reckons its limit again.
+        self.changed = asyncio.Event()
+
+    def heard(self, body: dict[str, Any]) -> None:
+        self.changed.set()
+        now = time.monotonic()
+        if body.get("event") == "started":
+            self.started_at = now
+        elif body.get("event") == "step":
+            try:
+                self.step = (int(body["value"]), int(body["total"]))
+            except (KeyError, TypeError, ValueError):
+                return
+            self.step_at = now
+            if self.started_at is None:
+                self.started_at = now
+
+    def due(self) -> tuple[float, str] | None:
+        """When the job breaks its pace unless the runtime says more (monotonic), and how; None while
+        nothing limits it (waiting for the GPU, between two sampling runs)."""
+        if self.started_at is None:
+            return None
+        if self.step_at is None:
+            if self.limits.first_step_seconds is None:
+                return None
+            limit = self.limits.first_step_seconds
+            return self.started_at + limit, f"no sampler step done {limit:.0f} s after it started"
+        value, total = self.step or (0, 0)
+        if self.limits.step_seconds is None or value >= total:
+            return None
+        limit = self.limits.step_seconds
+        return self.step_at + limit, f"step {value + 1}/{total} took over {limit:.0f} s"
 
 
 class SamplingOverrides(BaseModel):
@@ -803,6 +874,8 @@ class MediaRuntime:
         self._settled: asyncio.Future | None = None
         #: When the child last said anything (a reply, its state, any job's progress), monotonic.
         self._last_heard = time.monotonic()
+        #: The jobs whose pace is watched (a request with ``pace``), by job id.
+        self._paces: dict[str, _PaceWatch] = {}
 
     def _start(self) -> None:
         self.stop()
@@ -904,6 +977,12 @@ class MediaRuntime:
     def _deliver(self, message: dict[str, Any]) -> None:
         """One message from the child, on the loop."""
         self._last_heard = time.monotonic()
+        if "pace" in message:
+            body = message["pace"]
+            watch = self._paces.get(body.get("jobId")) if isinstance(body, dict) else None
+            if watch is not None:
+                watch.heard(body)
+            return
         if "progress" in message:
             body = message["progress"]
             if isinstance(body, dict) and "jobId" in body and "stage" in body:
@@ -973,6 +1052,7 @@ class MediaRuntime:
         timeout_seconds: float,
         cancelled: asyncio.Event | None = None,
         stall_seconds: float | None = None,
+        pace: H3Pace | None = None,
     ) -> dict[str, Any]:
         """Run one task on the runtime and wait for its reply; an ``input`` error is the caller's.
 
@@ -985,6 +1065,9 @@ class MediaRuntime:
         progress from any job — is stuck: the job is stopped and :class:`MediaStalled` raised. A
         runtime that does not stop it within the cancel grace is restarted, since it still holds
         the GPU.
+
+        With ``pace``, a job that samples slower than it allows is stopped the same way and
+        :class:`MediaTooSlow` raised, after a short grace (its steps are what is slow).
         """
         await self.ensure_ready()
         loop = asyncio.get_running_loop()
@@ -992,12 +1075,16 @@ class MediaRuntime:
         reply: asyncio.Future = loop.create_future()
         self._pending[request_id] = reply
         job_id = body.get("job_id")
+        watch = _PaceWatch(pace) if pace is not None and isinstance(job_id, str) else None
+        if watch is not None:
+            self._paces[job_id] = watch
         try:
             await asyncio.to_thread(self._send, {"id": request_id, "op": op, "body": body})
             # The quiet is counted from this request on, not from before it was asked.
             self._last_heard = time.monotonic()
             deadline = loop.time() + timeout_seconds
             stalled = False
+            too_slow: str | None = None
             try:
                 while (remaining := deadline - loop.time()) > 0:
                     wait_seconds = remaining
@@ -1007,7 +1094,18 @@ class MediaRuntime:
                             stalled = True
                             break
                         wait_seconds = min(remaining, stall_seconds - quiet)
-                    if await self._reply_or_cancel(reply, cancelled, wait_seconds):
+                    due = None
+                    if watch is not None:
+                        watch.changed.clear()
+                        due = watch.due()
+                    if due is not None:
+                        if time.monotonic() >= due[0]:
+                            too_slow = due[1]
+                            break
+                        wait_seconds = min(wait_seconds, due[0] - time.monotonic())
+                    if await self._reply_or_cancel(
+                        reply, cancelled, wait_seconds, watch.changed if watch is not None else None
+                    ):
                         return reply.result()
                     if cancelled is not None and cancelled.is_set():
                         break
@@ -1020,6 +1118,13 @@ class MediaRuntime:
                 self._cancel_job(job_id)
                 await self._stopped(reply, job_id)
                 raise MediaCancelled(f"media job {job_id} was cancelled")
+            if too_slow is not None:
+                self._cancel_job(job_id)
+                await self._stopped(reply, job_id, TOO_SLOW_GRACE_SECONDS)
+                if not reply.done():
+                    _LOGGER.warning("Restarting the media runtime: job %s is too slow and did not stop", job_id)
+                    await asyncio.to_thread(self.stop)
+                raise MediaTooSlow(f"media runtime {op} too slow: {too_slow}")
             self._cancel_job(job_id)
             await self._stopped(reply, job_id)
             if stalled:
@@ -1030,21 +1135,26 @@ class MediaRuntime:
             raise MediaTimedOut(f"media runtime {op} timed out after {timeout_seconds:.0f} s")
         finally:
             self._pending.pop(request_id, None)
+            if watch is not None:
+                self._paces.pop(job_id, None)
 
     @staticmethod
     async def _reply_or_cancel(
-        reply: asyncio.Future, cancelled: asyncio.Event | None, timeout_seconds: float
+        reply: asyncio.Future,
+        cancelled: asyncio.Event | None,
+        timeout_seconds: float,
+        woken: asyncio.Event | None = None,
     ) -> bool:
-        """Waits for the reply; False when ``cancelled`` was set or the time ran out first."""
-        waiter = asyncio.ensure_future(cancelled.wait()) if cancelled is not None else None
+        """Waits for the reply; False when ``cancelled`` or ``woken`` was set or the time ran out first."""
+        waiters = [asyncio.ensure_future(event.wait()) for event in (cancelled, woken) if event is not None]
         try:
             await asyncio.wait(
-                [reply] if waiter is None else [reply, waiter],
+                [reply, *waiters],
                 timeout=timeout_seconds,
                 return_when=asyncio.FIRST_COMPLETED,
             )
         finally:
-            if waiter is not None:
+            for waiter in waiters:
                 waiter.cancel()
         return reply.done()
 
@@ -1057,12 +1167,14 @@ class MediaRuntime:
             self._send({"id": next(self._ids), "op": "cancel", "body": {"job_id": job_id}})
 
     @staticmethod
-    async def _stopped(reply: asyncio.Future, job_id: Any) -> None:
+    async def _stopped(reply: asyncio.Future, job_id: Any, grace_seconds: float | None = None) -> None:
         """Waits for the cancelled job's reply: until it comes, the runtime still holds the GPU."""
+        if grace_seconds is None:
+            grace_seconds = CANCEL_GRACE_SECONDS
         try:
-            await asyncio.wait_for(asyncio.shield(reply), CANCEL_GRACE_SECONDS)
+            await asyncio.wait_for(asyncio.shield(reply), grace_seconds)
         except asyncio.TimeoutError:
-            _LOGGER.warning("Media job %s not stopped %.0f s after its cancel", job_id, CANCEL_GRACE_SECONDS)
+            _LOGGER.warning("Media job %s not stopped %.0f s after its cancel", job_id, grace_seconds)
         except Exception:  # pylint: disable=broad-exception-caught
             # The cancelled error, or the job failing on its own: either way it has stopped.
             pass

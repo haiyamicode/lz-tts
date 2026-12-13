@@ -78,6 +78,27 @@ def host_memory() -> dict:
     }
 
 
+def gpu_memory() -> dict:
+    """The GPU's free and total memory as its driver tells it, and what this process's allocator holds, GB;
+    {} until this process has started CUDA. On a rented Windows box (SaladCloud runs us in WSL2) the
+    desktop shares the card, and an H3 step that spills past what is free crawls (2026-12-13: 590 s)."""
+    torch = sys.modules.get("torch")
+    try:
+        if torch is None or not torch.cuda.is_initialized():
+            return {}
+        free, total = torch.cuda.mem_get_info()
+        return {
+            "free_gb": round(free / 1024**3, 2),
+            "total_gb": round(total / 1024**3, 2),
+            "reserved_gb": round(torch.cuda.memory_reserved() / 1024**3, 2),
+        }
+    except Exception:  # pylint: disable=broad-exception-caught
+        # Only logged: a driver that will not say costs the log a field, never the job.
+        return {}
+
+
 def log_event(event: str, **fields) -> None:
     fields.setdefault("host", host_memory())
+    if "gpu" not in fields and (gpu := gpu_memory()):
+        fields["gpu"] = gpu
     print(f"[h3] {json.dumps({'event': event, 't': round(time.time(), 3), **fields}, default=str)}", file=sys.stderr, flush=True)

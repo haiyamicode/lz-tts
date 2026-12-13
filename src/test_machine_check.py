@@ -41,6 +41,13 @@ def test_a_machine_above_every_floor_passes_with_what_was_measured():
     )
 
 
+def test_the_gpu_memory_free_is_told_not_judged():
+    verdict = machine_check.judge(Floors(disk_mbps=0, vram_gb=15.5), None, 48.0, ("RTX 3090", 24.0, 2.1))
+    assert verdict.status == "pass"
+    assert verdict.detail == "RAM 48.0 GB; GPU RTX 3090 24.0 GB (2.1 GB free)"
+    assert verdict.to_json()["vram_free_gb"] == 2.1
+
+
 def test_an_unknown_gpu_fails_only_a_gpu_floor():
     assert machine_check.judge(Floors(disk_mbps=0), None, 48.0, None).status == "pass"
     failed = machine_check.judge(Floors(disk_mbps=0, vram_gb=15.5), None, 48.0, None)

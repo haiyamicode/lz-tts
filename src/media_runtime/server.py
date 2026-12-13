@@ -96,7 +96,14 @@ class CancelBody(BaseModel):
 
 
 def cancel_job(body: CancelBody) -> dict[str, Any]:
-    return {"running": cancel.ask(body.job_id)}
+    running = cancel.ask(body.job_id)
+    if running and _h3_resident:
+        # A job cut off for its pace or its silence: what the machine looked like at that moment (host
+        # memory, the GPU's free memory), since the stuck step may never log again.
+        from h3.compat import log_event
+
+        log_event("media_job_cancel", job_id=body.job_id)
+    return {"running": running}
 
 
 def _require(feature: str) -> None:

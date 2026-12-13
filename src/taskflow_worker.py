@@ -37,7 +37,7 @@ from .api.server import (
     set_status,
 )
 from .api.residency import ResidencySnapshot
-from .machine_fitness import unfit_task_types
+from .machine_fitness import H3_TASK_TYPES, h3_test_pending, start_h3_test, unfit_task_types
 from .api.take_stream import Mp3Segment, Mp3Segmenter, mp3_duration_seconds
 from .api.worker_common import ChildWorkerDied
 from .process_guard import hard_exit
@@ -1660,7 +1660,7 @@ async def _process_lease(
     await _process_leases(taskflow, inference, [lease], acks)
 
 
-def _update_pull_task_types(taskflow: TaskflowWorker) -> None:
+def _update_pull_task_types(taskflow: TaskflowWorker, inference: LzTtsInferenceSession | None = None) -> None:
     ready = ready_task_types(taskflow.task_types, deferred_engines())
     note = ""
     waiting = [t for t in taskflow.task_types if t not in ready]
@@ -1672,6 +1672,16 @@ def _update_pull_task_types(taskflow: TaskflowWorker) -> None:
     if unfit:
         ready = tuple(t for t in ready if t not in unfit)
         note += f" (this machine cannot run {sorted(unfit)})"
+    # A rented machine renders a test still before it takes H3 work (src/machine_fitness), once its
+    # models are in.
+    if (
+        inference is not None
+        and "imagegen" in ready
+        and h3_test_pending(inference.config.media.h3_fitness_test)
+    ):
+        start_h3_test(inference.execute)
+        ready = tuple(t for t in ready if t not in H3_TASK_TYPES)
+        note += " (testing H3 speed first)"
     snapshot = residency_snapshot()
     taskflow.pull_sticky = False
     if snapshot is not None:
@@ -1883,7 +1893,7 @@ async def _serve_taskflow(
                             raise error
                     in_flight = Counter(task_type for task_type, _ in running.values())
                     background = sum(count for _, count in running.values())
-                    _update_pull_task_types(taskflow)
+                    _update_pull_task_types(taskflow, inference)
                     try:
                         leases = await _pull_leases(taskflow, in_flight, background)
                     except Exception as error:

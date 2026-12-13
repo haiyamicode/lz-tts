@@ -10,6 +10,10 @@ Reports go from a thread of their own, at most one a second, latest wins: a rend
 one, and one that fails is dropped — the progress is only shown, and losing it costs nothing.
 
 One job renders at a time (the runtime's GPU lock), so the job being reported is this module's.
+
+Beside the reports, each job says when it started (it holds the GPU from then) and each sampler step
+as it happens (``pace`` messages, never throttled): the parent times them, and on a rented machine
+stops an H3 job sampling far slower than any healthy machine does (src/api/media.py ``H3Pace``).
 """
 
 from __future__ import annotations
@@ -88,6 +92,11 @@ class _Job:
                 self._wake.wait(INTERVAL_SECONDS)
 
 
+def _pace(job_id: str, **fields: Any) -> None:
+    """Tells the parent how far the job has got as it happens: ``started``, then every sampler ``step``."""
+    channel.send({"pace": {"jobId": job_id, **fields}})
+
+
 def _send(job_id: str, stage: Stage, done: int | None, total: int | None) -> None:
     """Sends one report to the parent, as a message of the channel that carries the job itself."""
     body: dict[str, Any] = {"jobId": job_id, "stage": stage}
@@ -106,6 +115,7 @@ def job(job_id: str | None) -> Iterator[None]:
     started = _Job(job_id)
     with _LOCK:
         _CURRENT = started
+    _pace(job_id, event="started")
     try:
         yield
     finally:
@@ -179,6 +189,7 @@ def step(value: int, maximum: int) -> None:
         current = _CURRENT
     if current is None or not maximum:
         return
+    _pace(current.job_id, event="step", value=int(value), total=int(maximum))
     if not current.counts_chunks:
         if current.final_sampling and value >= maximum:
             current.report("finishing", None, None)
