@@ -37,8 +37,10 @@ MODEL_SETS: dict[str, tuple[str, ...]] = {
     "imagegen": ("comfyui", "face-landmarks", "face-identity", "realism-clip"),
     "videogen": ("comfyui", "rife-*", "span-upscale"),
     "lipsync": ("comfyui", "lipsync", "rife-*", "span-upscale", "face-landmarks", "face-identity", "realism-clip"),
+    # BS-RoFormer (separate-audio) ships in the YingMusic dir beside Seed-VC's weights.
+    "separation": ("yingmusic-svc",),
 }
-MEDIA_SETS = ("music", "videogen", "lipsync", "imagegen")
+MEDIA_SETS = ("music", "videogen", "lipsync", "imagegen", "separation")
 # Worker engine -> the sets it loads from (media: the enabled media features).
 ENGINE_SETS: dict[str, str] = {"voxcpm": "falcon", "seed_vc": "seed-vc", "transcribe": "transcribe"}
 MEDIA_VENV_MARKER = "media-venv"

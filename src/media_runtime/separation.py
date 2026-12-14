@@ -92,11 +92,24 @@ class VocalSeparator:
     def _split(
         self, audio_path: str | Path, on_progress: Callable[[int, int], None] | None
     ) -> tuple[np.ndarray, np.ndarray]:
+        mix, _ = librosa.load(str(audio_path), sr=SAMPLE_RATE, mono=False)
+        return self._split_array(mix, on_progress)
+
+    def split_array(
+        self, mix: np.ndarray, on_progress: Callable[[int, int], None] | None = None
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """``split`` of a mix already in memory: float32 (2, samples) or (samples,) at 44.1 kHz."""
+        self.load()
+        with _vendor_imports():
+            return self._split_array(np.asarray(mix, dtype=np.float32), on_progress)
+
+    def _split_array(
+        self, mix: np.ndarray, on_progress: Callable[[int, int], None] | None
+    ) -> tuple[np.ndarray, np.ndarray]:
         from utils.audio_utils import denormalize_audio, normalize_audio
         from utils.model_utils import demix
 
         config = self._config
-        mix, _ = librosa.load(str(audio_path), sr=SAMPLE_RATE, mono=False)
         if mix.ndim == 1:
             mix = np.stack([mix, mix])
         mix_orig = mix.copy()
@@ -114,3 +127,83 @@ class VocalSeparator:
         vocal = np.asarray(vocal, dtype=np.float32)
         accompaniment = (mix_orig - vocal).astype(np.float32)
         return vocal, accompaniment
+
+
+#: A long recording is separated a block at a time, so memory stays flat however long it is: the
+#: model's own overlap-add works inside a block, and neighbouring blocks overlap by
+#: ``SEPARATE_OVERLAP_SECONDS``, crossfaded, so a block boundary is never heard.
+SEPARATE_BLOCK_SECONDS = 300.0
+SEPARATE_OVERLAP_SECONDS = 4.0
+
+
+def decode_stereo(input_path: str | Path, wav_path: str | Path) -> int:
+    """Any file ffmpeg reads (a song, a video's soundtrack) as 16-bit stereo WAV at 44.1 kHz;
+    returns its length in samples. Raises ValueError when there is no audio to read."""
+    import subprocess
+
+    import soundfile as sf
+
+    proc = subprocess.run(
+        ["ffmpeg", "-v", "error", "-nostdin", "-y", "-i", str(input_path), "-vn", "-ac", "2",
+         "-ar", str(SAMPLE_RATE), "-c:a", "pcm_s16le", "-f", "wav", str(wav_path)],
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise ValueError(f"the input has no audio ffmpeg can read: {proc.stderr.decode(errors='replace')[-300:]}")
+    frames = sf.info(str(wav_path)).frames
+    if frames <= 0:
+        raise ValueError("the input's audio is empty")
+    return frames
+
+
+def separate_file(
+    separator: VocalSeparator,
+    wav_path: str | Path,
+    speech_path: str | Path,
+    background_path: str | Path,
+    on_progress: Callable[[int, int], None] | None = None,
+    block_seconds: float = SEPARATE_BLOCK_SECONDS,
+    overlap_seconds: float = SEPARATE_OVERLAP_SECONDS,
+) -> float:
+    """Splits ``wav_path`` (from :func:`decode_stereo`) into its speech/vocals and everything else
+    (music, effects: the mix minus the vocal), each written as 16-bit stereo FLAC at 44.1 kHz.
+    ``on_progress(samples, total)``. Returns the length in seconds."""
+    import soundfile as sf
+
+    info = sf.info(str(wav_path))
+    total = info.frames
+    block = int(block_seconds * SAMPLE_RATE)
+    overlap = int(overlap_seconds * SAMPLE_RATE)
+    fade_in = np.linspace(0.0, 1.0, overlap, dtype=np.float32)[None, :]
+    tail_vocal = tail_back = None  # the previous block's overlapping end, to crossfade
+    with sf.SoundFile(str(wav_path)) as source, \
+            sf.SoundFile(str(speech_path), "w", SAMPLE_RATE, 2, subtype="PCM_16", format="FLAC") as speech, \
+            sf.SoundFile(str(background_path), "w", SAMPLE_RATE, 2, subtype="PCM_16", format="FLAC") as background:
+        start = 0
+        while start < total:
+            end = min(total, start + block + overlap)
+            source.seek(start)
+            mix = source.read(end - start, dtype="float32", always_2d=True).T  # (2, n)
+            done_before = start
+
+            def progress(done: int, _total: int, base: int = done_before, span: int = end - start) -> None:
+                if on_progress and _total:
+                    on_progress(base + int(span * done / _total), total)
+
+            vocal, back = separator.split_array(mix, progress)
+            if tail_vocal is not None:
+                n = tail_vocal.shape[1]
+                vocal[:, :n] = tail_vocal * (1.0 - fade_in[:, :n]) + vocal[:, :n] * fade_in[:, :n]
+                back[:, :n] = tail_back * (1.0 - fade_in[:, :n]) + back[:, :n] * fade_in[:, :n]
+            last = end >= total
+            keep = vocal.shape[1] if last else vocal.shape[1] - overlap
+            speech.write(np.clip(vocal[:, :keep].T, -1.0, 1.0))
+            background.write(np.clip(back[:, :keep].T, -1.0, 1.0))
+            if last:
+                break
+            tail_vocal, tail_back = vocal[:, keep:].copy(), back[:, keep:].copy()
+            start += keep
+    if on_progress:
+        on_progress(total, total)
+    return total / SAMPLE_RATE
