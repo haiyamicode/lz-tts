@@ -128,10 +128,31 @@ def _rewrite(reader: Traced, text: str, language: str, caps, slashes, romans=())
     return re.sub(r" {2,}", " ", "".join(out))
 
 
+def replace_in_context(
+    items: Sequence[tuple[str, Optional[str]]],
+    classifier: Any,
+) -> list[tuple[str, Optional[str]]]:
+    """Each (text, language) with the replacement rules applied (``piper.context_replacer``).
+
+    A rule that always replaces applies as is ("Mr." -> "Mister": the voice otherwise stops after
+    the period as at a sentence's end, or draws the word out); the others are decided by the
+    classifier's replacement facet ("St. James's" -> "Saint", "Baker St. Then" keeps it). A text
+    no rule matches costs no model call.
+    """
+    analyses = classifier.analyze_many(list(items), ["replacement"])
+    out = []
+    for (text, language), analysis in zip(items, analyses):
+        for start, end, replacement in sorted(analysis.replacements, reverse=True):
+            text = text[:start] + replacement + text[end:]
+        out.append((text, language))
+    return out
+
+
 def verbalize_in_context(
     items: Sequence[tuple[str, Optional[str]]],
     classifier: Any,
     facets: Sequence[str] = FACETS,
+    replacements: bool = True,
 ) -> list[str]:
     """The spoken text of each (text, language), every facet decided in one classifier batch.
 
@@ -139,6 +160,8 @@ def verbalize_in_context(
     decides the spans of the written texts; a number the reader only sees after a fixed form
     moved it is classified on the reader's text with ``classify``.
     """
+    if replacements:
+        items = replace_in_context(items, classifier)
     analyses = classifier.analyze_many(list(items), [facet for facet in facets if facet in FACETS])
     out = []
     for (text, language), analysis in zip(items, analyses):
@@ -163,4 +186,4 @@ def verbalize_in_context(
     return out
 
 
-__all__ = ["FACETS", "PER_WORDS", "verbalize_in_context"]
+__all__ = ["FACETS", "PER_WORDS", "replace_in_context", "verbalize_in_context"]
