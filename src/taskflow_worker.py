@@ -8,6 +8,7 @@ import dataclasses
 import logging
 import math
 import os
+import resource
 import shutil
 import signal
 import socket
@@ -2090,8 +2091,17 @@ async def run_worker() -> None:
         await inference.close()
 
 
+def _disable_core_dumps() -> None:
+    """A crash writes no core file (4-5 GB each, holding users' text); children inherit it."""
+    try:
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    except (ValueError, OSError):
+        _LOGGER.warning("Could not turn core dumps off", exc_info=True)
+
+
 def run() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(name)s: %(message)s")
+    _disable_core_dumps()
     logging.getLogger("httpx").setLevel(logging.WARNING)
     try:
         asyncio.run(run_worker())

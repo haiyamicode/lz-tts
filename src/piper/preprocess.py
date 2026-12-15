@@ -13,13 +13,13 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from piper_phonemize import (
-    phonemize_espeak as _phonemize_espeak_raw,
-    phonemize_espeak_with_mapping as _phonemize_espeak_with_mapping_raw,
     phoneme_ids_espeak,
     tashkeel_run,
 )
 
 from ..multilingual_splitter import MultilingualSplitter
+from .espeak_guard import phonemize_espeak as _phonemize_espeak_raw
+from .espeak_guard import phonemize_espeak_with_mapping as _phonemize_espeak_with_mapping_raw
 from .ipa_symbols import sparrow_ipa_symbols
 from ..text_norm import normalize_text as _normalize_written_text
 from .heteronym import get_resolver as _get_heteronym_resolver

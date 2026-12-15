@@ -54,11 +54,14 @@ def test_symbol_only_text_builds_bert_input_end_to_end() -> None:
     config = "data/lzspeech-sparrow/config.json"
     texts = ["🎉🎉🎉 🔥🔥", "© ® ™", "Great news 🎉 today"]
     spans = phonemize_texts_for_speaker(texts, config, "ar-SA", neural=True)
-    assert spans[0]["phonemes"] and not spans[0]["word_spans"]
+    # Symbols and emoji are not read: such a span has no words, and still builds.
+    assert not spans[0]["word_spans"] and not spans[1]["word_spans"]
     phoneme_lengths = [len(span["phoneme_ids"]) for span in spans]
     bert = build_bert_input(
         [span["text"] for span in spans],
         phoneme_lengths=phoneme_lengths,
         word_spans=[span["word_spans"] for span in spans],
     )
-    assert bert["word2ph"].sum(dim=1).tolist() == phoneme_lengths
+    # An empty span (just the boundary ids) maps nothing, as for a punctuation-only line.
+    expected = [0 if length <= 3 else length for length in phoneme_lengths]
+    assert bert["word2ph"].sum(dim=1).tolist() == expected
