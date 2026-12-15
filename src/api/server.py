@@ -4594,8 +4594,23 @@ _LETTERS_RE = re.compile(r"[^\W\d_]{2,}")
 
 
 def _needs_front_end(text: str) -> bool:
-    """A number, an all-caps word or a slash: something the semantic classifier decides."""
-    return bool(_DIGIT_RE.search(text)) or "/" in text or any(w.isupper() for w in _LETTERS_RE.findall(text))
+    """A number, an all-caps word, a slash or a replacement rule's match ("Mr."): the front end's to read."""
+    return (
+        bool(_DIGIT_RE.search(text))
+        or "/" in text
+        or any(w.isupper() for w in _LETTERS_RE.findall(text))
+        or _has_replacement(text)
+    )
+
+
+def _has_replacement(text: str) -> bool:
+    """Whether a replacement rule matches the text; the rules only, no model. No rules file: none."""
+    from ..piper.context_replacer import get_replacer
+
+    try:
+        return bool(get_replacer().find_matches(text))
+    except FileNotFoundError:
+        return False
 
 
 def _verbalize_voxcpm_text(

@@ -305,6 +305,34 @@ SHARED_SCRIPTS: dict[str, set[str]] = {
 # =============================================================================
 
 
+
+_SENTENCE_RE = regex.compile(r"[^.!?。！？\n]+(?:[.!?。！？]+|\n+|$)")
+# A period after one of these (or after a single letter, an initial) doesn't end the sentence.
+_ABBREVIATIONS = frozenset(
+    "mr mrs ms mx dr st sr jr prof rev hon fr sgt capt col gen lt cmdr gov pres sen rep mt ft "
+    "ave rd blvd no nos vol vols ch chap pp fig figs eq art sec approx dept est inc ltd co corp "
+    "bros vs etc cf al viz ca jan feb mar apr jun jul aug sep sept oct nov dec messrs supt".split()
+)
+_LAST_WORD_RE = regex.compile(r"(\p{L}+)\.$")
+
+
+def _sentence_spans(text: str) -> list[tuple[int, int]]:
+    """Sentences as (start, end), never cut after "Mr." or an initial: a piece ending in one joins the next."""
+    spans: list[tuple[int, int]] = []
+    carry: int | None = None
+    for match in _SENTENCE_RE.finditer(text):
+        start, end = match.span()
+        if carry is not None:
+            start, carry = carry, None
+        word = _LAST_WORD_RE.search(text[start:end].rstrip())
+        if word and end < len(text) and (len(word.group(1)) == 1 or word.group(1).lower() in _ABBREVIATIONS):
+            carry = start
+            continue
+        spans.append((start, end))
+    if carry is not None:
+        spans.append((carry, len(text)))
+    return spans
+
 class MultilingualSplitter:
     """
     Splits text into language-tagged segments detecting code-switching.
@@ -1037,10 +1065,8 @@ class MultilingualSplitter:
         if not segments:
             return segments
 
-        sentence_pattern = regex.compile(r"[^.!?。！？\n]+(?:[.!?。！？]+|\n+|$)")
         assignments: list[tuple[int, int, str]] = []
-        for sentence_match in sentence_pattern.finditer(text):
-            sentence_start, sentence_end = sentence_match.span()
+        for sentence_start, sentence_end in _sentence_spans(text):
             compatible = [
                 segment
                 for segment in segments

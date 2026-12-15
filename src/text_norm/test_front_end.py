@@ -127,6 +127,14 @@ def test_rewrite_finds_a_slash_between_two_rewrites():
         ("vi", "Nữ hoàng Elizabeth II rất được kính trọng.", "Nữ hoàng Elizabeth đệ nhị rất được kính trọng."),
         ("zh", "伊丽莎白II世访问了中国。", "伊丽莎白二世访问了中国。"),
         ("zh", "AI技术发展很快。", "AI技术发展很快。"),
+        # A title's period would end the sentence: the voice stops after "Mr." or draws it out.
+        ("en", "Mr. Bennet made no answer.", "Mister Bennet made no answer."),
+        ("en-GB", "Mr. and Mrs. Bennet lived at No. 4 Longbourn St., Herts.",
+         "Mister and Missus Bennet lived at number four Longbourn Street, Herts."),
+        ("en", "Capt. Smollett and Col. Fitzwilliam met Prof. Moriarty.",
+         "Captain Smollett and Colonel Fitzwilliam met Professor Moriarty."),
+        # Not English: the English titles stay as written.
+        ("fr", "M. Dupont et Mr. Smith.", "M. Dupont et Mr. Smith."),
     ],
 )
 def test_front_end_in_context(language, text, spoken):
