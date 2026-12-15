@@ -67,3 +67,14 @@ def test_a_private_address_is_refused_once(monkeypatch, tmp_path):
     with pytest.raises(ValueError, match="not a public address") as caught:
         lipsync._download_url("job", "http://127.0.0.1:9/x", tmp_path / "in.png", input_name="image_url")
     assert "tried twice" not in str(caught.value)
+
+
+def test_an_input_on_our_cdn_is_tried_three_more_times(origin, tmp_path, monkeypatch):
+    base, hits = origin
+    monkeypatch.setattr(lipsync.public_urls, "OWN_CDN_HOSTS", frozenset({"127.0.0.1"}))
+    pauses: list[float] = []
+    monkeypatch.setattr(lipsync.time, "sleep", pauses.append)
+    with pytest.raises(ValueError, match=r"image_url could not be fetched \(tried 4 times\)"):
+        lipsync._download_url("job", f"{base}/down", tmp_path / "in.png", input_name="image_url")
+    assert hits["/down"] == 4
+    assert pauses == [5.0, 5.0, 5.0]

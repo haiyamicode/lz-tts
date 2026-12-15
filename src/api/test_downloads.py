@@ -221,3 +221,31 @@ def test_a_direct_connection_is_refused_at_connect_time(origin):
     backend = _PublicOnlyBackend(httpcore.AnyIOBackend())
     with pytest.raises(httpcore.ConnectError, match="not a public address"):
         asyncio.run(backend.connect_tcp("127.0.0.1", port))
+
+
+def test_our_cdn_is_tried_three_more_times_five_seconds_apart(local, unsteady, monkeypatch):
+    origin, hits = unsteady
+    monkeypatch.setattr(downloads, "OWN_CDN_HOSTS", frozenset({"127.0.0.1"}))
+    pauses: list[float] = []
+
+    async def no_sleep(seconds):
+        pauses.append(seconds)
+
+    monkeypatch.setattr(downloads.asyncio, "sleep", no_sleep)
+    with pytest.raises(DownloadError, match=r"\(tried 4 times\): HTTPStatusError") as caught:
+        asyncio.run(fetch_bytes(f"{origin}/down", 1 << 20, url_name="reference_url"))
+    assert caught.value.status_code == 503
+    assert hits["/down"] == 4
+    assert pauses == [5.0, 5.0, 5.0]
+    hits.clear()
+    with pytest.raises(DownloadError, match="404"):
+        asyncio.run(fetch_bytes(f"{origin}/gone", 1 << 20))
+    assert hits["/gone"] == 1
+
+
+def test_only_our_cdn_hosts_get_the_extra_tries():
+    assert downloads._tries("https://cdn.lazybird.app/users/a/b.mp3") == (4, 5.0)
+    assert downloads._tries("https://CDN.lazybird.app/x") == (4, 5.0)
+    assert downloads._tries("https://lzb-studio.b-cdn.net/x") == (4, 5.0)
+    assert downloads._tries("https://cdn.lazybird.app.evil.example/x") == (2, downloads.RETRY_PAUSE_SECONDS)
+    assert downloads._tries("https://example.com/x") == (2, downloads.RETRY_PAUSE_SECONDS)
