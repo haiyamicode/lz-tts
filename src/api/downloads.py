@@ -22,6 +22,7 @@ import logging
 import os
 import socket
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpcore
 import httpx
@@ -43,6 +44,13 @@ CHUNK_BYTES = 1 << 20
 #: A fetch that failed on the way (a stall past the timeout, a dropped connection, the origin's 5xx)
 #: is tried once more after this pause before it fails the request.
 RETRY_PAUSE_SECONDS = 1.0
+#: Our own CDN, in front of what users upload to the app: the file is there, so a failed fetch is
+#: the network between this machine and the CDN, and a blip there should not fail the whole job.
+#: Its fetches get ``OWN_CDN_RETRIES`` more tries, ``OWN_CDN_RETRY_PAUSE_SECONDS`` apart. The same
+#: hosts as ``media_runtime.public_urls.OWN_CDN_HOSTS``.
+OWN_CDN_HOSTS = frozenset({"cdn.lazybird.app", "lzb-studio.b-cdn.net"})
+OWN_CDN_RETRIES = 3
+OWN_CDN_RETRY_PAUSE_SECONDS = 5.0
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -52,7 +60,7 @@ class DownloadError(ValueError):
 
     ``status_code`` is what the request fails with: 400 when the URL itself is the problem (refused,
     a 4xx, too large, empty), so retrying cannot help; 503 when the origin did not answer in time,
-    dropped us, or answered 5xx/408/429 on both tries, which a later attempt may get past (Taskflow
+    dropped us, or answered 5xx/408/429 on every try, which a later attempt may get past (Taskflow
     retries a run that fails with 5xx).
     """
 
@@ -167,18 +175,33 @@ def _reason(exc: httpx.HTTPError) -> str:
     return f"{type(exc).__name__}: {text}" if text else type(exc).__name__
 
 
-async def _fetch_with_retry(url_name: str, fetch):
-    """``fetch()``, once more after a pause when it failed on the way (``_transient``)."""
-    for attempt in (1, 2):
+def _tries(url: str) -> tuple[int, float]:
+    """How many times a URL is tried when it fails on the way, and the pause between tries."""
+    if (urlsplit(url).hostname or "").lower() in OWN_CDN_HOSTS:
+        return 1 + OWN_CDN_RETRIES, OWN_CDN_RETRY_PAUSE_SECONDS
+    return 2, RETRY_PAUSE_SECONDS
+
+
+def _tried(attempts: int) -> str:
+    return "" if attempts == 1 else " (tried twice)" if attempts == 2 else f" (tried {attempts} times)"
+
+
+async def _fetch_with_retry(url_name: str, url: str, fetch):
+    """``fetch()``, again after a pause when it failed on the way (``_transient``): once more, or
+    ``OWN_CDN_RETRIES`` more times for our own CDN."""
+    attempts, pause = _tries(url)
+    for attempt in range(1, attempts + 1):
         try:
             return await fetch()
         except httpx.HTTPError as exc:
             transient = _transient(exc)
-            if transient and attempt == 1:
-                _LOGGER.warning("%s fetch failed (%s); retrying once", url_name, _reason(exc))
-                await asyncio.sleep(RETRY_PAUSE_SECONDS)
+            if transient and attempt < attempts:
+                _LOGGER.warning(
+                    "%s fetch failed (%s); retrying (%d of %d)", url_name, _reason(exc), attempt, attempts - 1
+                )
+                await asyncio.sleep(pause)
                 continue
-            tries = " (tried twice)" if attempt == 2 else ""
+            tries = _tried(attempt)
             raise DownloadError(
                 f"{url_name} could not be fetched{tries}: {_reason(exc)}", status_code=503 if transient else 400
             ) from exc
@@ -223,7 +246,7 @@ async def fetch_to_file(
         return written
 
     try:
-        written = await _fetch_with_retry(url_name, fetch)
+        written = await _fetch_with_retry(url_name, url, fetch)
     except BaseException:
         _discard(dest)
         raise
@@ -265,7 +288,7 @@ async def fetch_bytes(
             raise _too_large(url_name, max_bytes)
         return b"".join(parts)
 
-    body = await _fetch_with_retry(url_name, fetch)
+    body = await _fetch_with_retry(url_name, url, fetch)
     if not body:
         raise DownloadError(f"{url_name} returned an empty response")
     return body

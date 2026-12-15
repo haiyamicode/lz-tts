@@ -24,6 +24,15 @@ from urllib.parse import urlsplit
 #: The same as ``api.downloads.USER_AGENT``. A request that names its own keeps it.
 USER_AGENT = "LazybirdBot/1.0 (+https://www.lazybird.app)"
 
+#: Our own CDN, in front of what users upload to the app: the file is there, so a fetch that failed
+#: on the way is tried more than a stranger's URL is. The same hosts as ``api.downloads.OWN_CDN_HOSTS``.
+OWN_CDN_HOSTS = frozenset({"cdn.lazybird.app", "lzb-studio.b-cdn.net"})
+
+
+def own_cdn(url: str) -> bool:
+    """Whether the URL is on our own CDN."""
+    return (urlsplit(url).hostname or "").lower() in OWN_CDN_HOSTS
+
 
 class RefusedURL(URLError):
     """A URL this module will not fetch (not public, not http(s)): the caller's, never worth a retry.

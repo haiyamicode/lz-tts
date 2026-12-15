@@ -851,6 +851,10 @@ def assemble_output(
 #: A job input that failed on the way (a stall, a dropped connection, the origin's 5xx) is tried once
 #: more after this pause: a media job gets one Taskflow attempt, so this is its only retry.
 INPUT_RETRY_PAUSE_SECONDS = 1.0
+#: An input on our own CDN (``public_urls.own_cdn``) is tried this many more times, this far apart:
+#: the file is there, so the failure is the network, and a blip should not fail the job.
+OWN_CDN_INPUT_RETRIES = 3
+OWN_CDN_INPUT_RETRY_PAUSE_SECONDS = 5.0
 
 
 def _transient_fetch_error(exc: Exception) -> bool:
@@ -874,7 +878,10 @@ def _download_url(job_id: str, url: str, path: Path, *, input_name: str, kind: s
         raise ValueError(f"{input_name} must use http or https")
     path.parent.mkdir(parents=True, exist_ok=True)
     log_event("job_input_download_started", job_id=job_id, kind=kind, input=input_name, url_host=parsed.netloc)
-    for attempt in (1, 2):
+    own = public_urls.own_cdn(url)
+    attempts = 1 + OWN_CDN_INPUT_RETRIES if own else 2
+    pause = OWN_CDN_INPUT_RETRY_PAUSE_SECONDS if own else INPUT_RETRY_PAUSE_SECONDS
+    for attempt in range(1, attempts + 1):
         written = 0
         try:
             with public_urls.urlopen(Request(url, headers={"User-Agent": public_urls.USER_AGENT}), timeout=120) as response:
@@ -886,13 +893,13 @@ def _download_url(job_id: str, url: str, path: Path, *, input_name: str, kind: s
                         file.write(chunk)
             break
         except (URLError, TimeoutError, ConnectionError, http.client.HTTPException) as exc:
-            if attempt == 1 and _transient_fetch_error(exc):
+            if attempt < attempts and _transient_fetch_error(exc):
                 log_event("job_input_download_retry", job_id=job_id, kind=kind, input=input_name,
-                          error=_fetch_error_text(exc))
-                time.sleep(INPUT_RETRY_PAUSE_SECONDS)
+                          attempt=attempt, error=_fetch_error_text(exc))
+                time.sleep(pause)
                 continue
             path.unlink(missing_ok=True)
-            tries = " (tried twice)" if attempt == 2 else ""
+            tries = "" if attempt == 1 else " (tried twice)" if attempt == 2 else f" (tried {attempt} times)"
             # A dead link or an unreachable host is the caller's input, not a worker failure.
             raise ValueError(f"{input_name} could not be fetched{tries}: {_fetch_error_text(exc)}") from exc
     log_event("job_input_download_complete", job_id=job_id, kind=kind, input=input_name, bytes=path.stat().st_size)
