@@ -90,14 +90,16 @@ class Mp3FrameTest(unittest.TestCase):
 
 
 class Mp3DurationTest(unittest.TestCase):
-    def test_counts_a_streamed_take_ffprobe_reads_short(self):
+    def test_counts_a_streamed_take(self):
         take, _ = asyncio.run(_encode(_tone(6.0)))
         played = _probe_seconds(take)
         self.assertAlmostEqual(mp3_duration_seconds(take), played, delta=0.05)
         # The take carries no Xing frame, so ffprobe has only the first frame's
-        # bitrate to go on and reads the take short - the length that used to be
-        # stored, and that the exporter then cut each block to.
-        self.assertLess(_ffprobe_seconds(take), played - 0.3)
+        # bitrate to go on. Takes were VBR (`-q:a 0`) and it read them short - the
+        # length that used to be stored, and that the exporter then cut each block
+        # to; cached takes still are. Speech is CBR now (T-98), so that estimate
+        # holds for new takes, and counting frames agrees with it.
+        self.assertAlmostEqual(_ffprobe_seconds(take), played, delta=0.1)
 
     def test_counts_a_take_with_an_id3_tag_and_xing_frame(self):
         take = _audio_to_mp3_bytes(_tone(4.0), SAMPLE_RATE)

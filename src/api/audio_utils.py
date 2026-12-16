@@ -14,8 +14,10 @@ import numpy as np
 from pydub import AudioSegment
 import soundfile as sf
 
-MP3_BITRATE = "320k"
-MP3_EXPORT_PARAMETERS = ["-q:a", "0"]
+# Speech goes out as 128 kbps constant bitrate MP3 (Haiyami 12-15, T-98): a third of 320k, no
+# audible loss on speech, and one size for every path (`-q:a 0` made the ffmpeg paths VBR).
+MP3_BITRATE = "128k"
+MP3_EXPORT_PARAMETERS: list[str] = []
 MP3_INTERMEDIATE_WAV_SUBTYPE = "PCM_24"
 
 
@@ -32,7 +34,7 @@ def _audio_to_wav_bytes(audio: np.ndarray, sample_rate: int) -> bytes:
 
 
 def _audio_to_mp3_bytes(audio: np.ndarray, sample_rate: int) -> bytes:
-    """Convert audio array to MP3 bytes with highest quality settings."""
+    """Convert audio array to MP3 bytes at speech's bitrate (MP3_BITRATE)."""
     wav_buffer = io.BytesIO()
     sf.write(
         wav_buffer,
