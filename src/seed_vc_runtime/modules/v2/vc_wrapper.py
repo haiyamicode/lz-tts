@@ -45,8 +45,9 @@ class VoiceConversionWrapper(torch.nn.Module):
         self.style_encoder = style_encoder
         # Set streaming parameters
         self.overlap_frame_len = 16
-        self.bitrate = "320k"
-        self.mp3_export_parameters = ["-q:a", "0"]
+        # Speech's encoding (api.audio_utils, T-98): 128 kbps constant bitrate.
+        self.bitrate = "128k"
+        self.mp3_export_parameters: list[str] = []
         self.compiled_decode_fn = None
         self.dit_compiled = False
         self.dit_max_context_len = 30  # in seconds

@@ -79,9 +79,11 @@ def test_a_streamed_take_is_timed_on_all_of_its_audio(monkeypatch):
         return await encoder.finish()
 
     take = asyncio.run(stream())
-    # A loud first frame on a quiet VBR take: libsndfile takes the length from
-    # that frame's bitrate and reads under a second of the 5.5 s.
-    assert sf.info(io.BytesIO(take)).duration < 2
+    # Takes were VBR, and libsndfile took one's length from its first frame's
+    # bitrate (under a second of 5.5 s here, the aligner then got the start only).
+    # Speech is CBR now (T-98), so the estimate holds; the aligner must decode
+    # all of it whichever way the take was made.
+    assert sf.info(io.BytesIO(take)).duration == pytest.approx(5.5, abs=0.1)
 
     aligned_seconds = []
 

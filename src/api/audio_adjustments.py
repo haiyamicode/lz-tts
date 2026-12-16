@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from .audio_utils import MP3_BITRATE
+
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -247,7 +249,7 @@ def adjust_audio(
                 "-codec:a",
                 "libmp3lame",
                 "-b:a",
-                "320k",
+                MP3_BITRATE,
                 str(encoded_output),
             ]
         else:
