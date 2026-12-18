@@ -99,6 +99,7 @@ from .text_chunking import (
     sparrow_batch_weights,
 )
 from .language_id import LanguageDetectRequest, LanguageInputError, SpokenLanguageIdentifier
+from .text_embed import TextEmbedder, TextEmbedRequest
 from .transcribe import (
     SAMPLE_RATE as TRANSCRIBE_SAMPLE_RATE,
     TranscribeInputError,
@@ -6557,6 +6558,7 @@ class LzTtsInferenceSession:
         self.nudity_detector = NudityDetector()
         self.face_detector = FaceDetector()
         self.language_identifier = SpokenLanguageIdentifier()
+        self.text_embedder = TextEmbedder()
         self._heap_trimmer = IdleHeapTrimmer()
         self._started = False
 
@@ -6906,6 +6908,8 @@ class LzTtsInferenceSession:
                 result = await self._detect_language(request_data)
             except LanguageInputError as exc:
                 raise InferenceOperationError(400, str(exc)) from exc
+        elif operation == "text-embed":
+            result = await self._embed_text(request_data)
         elif operation in ("transcribe", "force-align"):
             try:
                 if operation == "transcribe":
@@ -7015,6 +7019,14 @@ class LzTtsInferenceSession:
         else:
             raise InferenceOperationError(400, "Provide 'audio_url' or 'audio_base64'")
         data = await asyncio.to_thread(self.language_identifier.identify, audio, request.top_k)
+        return InferenceResult(kind="json", data=data)
+
+    async def _embed_text(self, request_data: dict[str, Any]) -> InferenceResult:
+        try:
+            request = TextEmbedRequest.model_validate(request_data)
+        except ValidationError as exc:
+            raise InferenceOperationError(400, f"Invalid text-embed request: {exc.errors()[0]['msg']}") from exc
+        data = await asyncio.to_thread(self.text_embedder.embed, request)
         return InferenceResult(kind="json", data=data)
 
     @staticmethod
@@ -7339,6 +7351,7 @@ class SyncTaskInput(BaseModel):
         "detect-nudity",
         "detect-face",
         "detect-language",
+        "text-embed",
         "transcribe",
         "force-align",
         "generate-music",
