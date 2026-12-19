@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import dataclasses
 import logging
@@ -822,6 +823,10 @@ async def _stage_lease_inputs(taskflow: TaskflowWorker, work: _LeaseWork) -> _Le
         # A staged song's revoice: the song its first step rendered.
         wanted = {"song_path": request.get("song_artifact_id")}
         request = {key: value for key, value in request.items() if key != "song_artifact_id"}
+    elif work.task_type == "force-align" and request.get("audio_artifact_id"):
+        # A stored take timed after the fact: the take is in the API's artifact store, and the queue
+        # carries no clip (its messages are capped at 64 KB), so it is read through the lease.
+        return await _stage_force_align_audio(taskflow, work)
     else:
         return work
     wanted = {name: artifact_id for name, artifact_id in wanted.items() if artifact_id}
@@ -847,6 +852,23 @@ async def _stage_lease_inputs(taskflow: TaskflowWorker, work: _LeaseWork) -> _Le
     else:
         request.update({name: str(path) for name, path in paths.items()})
     return dataclasses.replace(work, request=request, staged_dir=staged_dir)
+
+
+async def _stage_force_align_audio(taskflow: TaskflowWorker, work: _LeaseWork) -> _LeaseWork:
+    """Reads a force-align's take (``audio_artifact_id``) through the lease into the request as
+    ``audio_base64``, which the aligner already takes: the clip stays inside this worker."""
+    request = dict(work.request)
+    artifact_id = request.pop("audio_artifact_id")
+    if request.get("audio_url") or request.get("audio_base64"):
+        raise InferenceOperationError(400, "send one of audio_url, audio_base64 or audio_artifact_id")
+    staged_dir = _media_scratch_dir("force-align-inputs")
+    try:
+        path = staged_dir / "take.audio"
+        await taskflow.download(work.lease, artifact_id, path)
+        request["audio_base64"] = base64.b64encode(path.read_bytes()).decode("ascii")
+    finally:
+        shutil.rmtree(staged_dir, ignore_errors=True)
+    return dataclasses.replace(work, request=request)
 
 
 # A staged input's file suffix (the media runtime probes the content; the suffix only names it).
