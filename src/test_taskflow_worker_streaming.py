@@ -151,7 +151,7 @@ def test_only_voxcpm_types_run_several_at_once():
     assert {g.task_types: g.concurrency for g in groups} == {
         ("tts-synthesis", "tts-fallback", "voice-design"): 8,
         ("generate-music", "videogen", "videogen-chain-decode", "lipsync", "imagegen"): 1,
-        **{(t,): 1 for t in ("voice-enhance", "nudity-detect", "face-detect", "language-detect",
+        **{(t,): 1 for t in ("voice-enhance", "nudity-detect", "face-detect", "language-detect", "text-embed",
                              "transcribe", "force-align")},
     }
     # Only served types, and no empty groups.
