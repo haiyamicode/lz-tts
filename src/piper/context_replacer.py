@@ -40,6 +40,7 @@ class _RuleEntry:
     replacement: str
     language: str = ""
     always_replace: bool = False
+    case_sensitive: bool = False  # only the exact token spelling matches (vi "AI", never "ai" = who)
 
 
 _TRANSFORMS: Dict[str, Callable] = {}
@@ -109,6 +110,8 @@ def _segment_and_find_matches(
         for sub_piece in piece.split():
             sub_end = sub_start + len(sub_piece)
             entry = lookup.get(sub_piece.lower())
+            if entry is not None and entry.case_sensitive and sub_piece != entry.token:
+                entry = None
             if entry is not None:
                 if _same_language(entry.language, language):
                     matches.append(_Match(
@@ -120,6 +123,7 @@ def _segment_and_find_matches(
                             replacement=entry.replacement,
                             language=entry.language,
                             always_replace=entry.always_replace,
+                            case_sensitive=entry.case_sensitive,
                         ),
                         text_idx=text_idx,
                     ))
@@ -199,6 +203,7 @@ class ContextReplacer:
                             replacement=rule.get("replacement", ""),
                             language=rule.get("language", ""),
                             always_replace=rule.get("always_replace", False),
+                            case_sensitive=rule.get("case_sensitive", False),
                         )
             self._loaded = True
             _LOGGER.info("Context replacement rules loaded (%d tokens, %d patterns)", len(self._lookup), len(self._pattern_rules))
