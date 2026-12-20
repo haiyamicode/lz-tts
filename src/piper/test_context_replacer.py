@@ -185,6 +185,11 @@ class TestTokenMatching(unittest.TestCase):
         self.assertEqual(len(matches), 1)
         self.assertEqual(matches[0].word, "ai")
 
+    def test_case_sensitive_rule(self):
+        lookup = {"ai": _RuleEntry(token="AI", replacement="ây ai", language="vi-VN", case_sensitive=True)}
+        for text, n in [("hệ thống AI mới", 1), ("AI.", 1), ("ai đó gọi", 0), ("Ai vậy", 0), ("không chịu bán cho ai một quyển", 0)]:
+            self.assertEqual(len(_segment_and_find_matches(text, 0, lookup, "vi-VN")), n, text)
+
     def test_no_match(self):
         matches = _segment_and_find_matches("hôm nay trời đẹp", 0, self.lookup, "vi-VN")
         self.assertEqual(len(matches), 0)
