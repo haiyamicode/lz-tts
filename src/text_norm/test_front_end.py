@@ -133,6 +133,10 @@ def test_rewrite_finds_a_slash_between_two_rewrites():
          "Mister and Missus Bennet lived at number four Longbourn Street, Herts."),
         ("en", "Capt. Smollett and Col. Fitzwilliam met Prof. Moriarty.",
          "Captain Smollett and Colonel Fitzwilliam met Professor Moriarty."),
+        ("id", "Bab 1: Waktu Senja", "Bab satu: Waktu Senja"),
+        ("id", "Pada abad ke-19, sekitar 600 orang tinggal di sana.",
+         "Pada abad ke-sembilan belas, sekitar enam ratus orang tinggal di sana."),
+        ("id", "Ia datang pukul 12 pada tahun 1920.", "Ia datang pukul dua belas pada tahun seribu sembilan ratus dua puluh."),
         # Not English: the English titles stay as written.
         ("fr", "M. Dupont et Mr. Smith.", "M. Dupont et Mr. Smith."),
     ],

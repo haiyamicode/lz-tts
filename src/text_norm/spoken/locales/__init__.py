@@ -7,6 +7,7 @@ from .de import LOCALE as DE
 from .en import LOCALE as EN
 from .es import LOCALE as ES
 from .fr import LOCALE as FR
+from .id import LOCALE as ID
 from .it import LOCALE as IT
 from .ja import LOCALE as JA
 from .ko import LOCALE as KO
@@ -16,7 +17,7 @@ from .zh import LOCALE as ZH
 
 LOCALES: dict[str, SpokenLocale] = {
     locale.language: locale
-    for locale in (DE, EN, ES, FR, IT, JA, KO, PT, VI, ZH)
+    for locale in (DE, EN, ES, FR, ID, IT, JA, KO, PT, VI, ZH)
 }
 
 SUPPORTED_LANGUAGES = frozenset(LOCALES)
@@ -24,6 +25,7 @@ BASE_LANGUAGE_ALIASES = {
     "jp": "ja",
     "kr": "ko",
     "vie": "vi",
+    "ind": "id",
     "sp": "es",
     # Cantonese and Wu read numbers with the same characters as Mandarin.
     "cmn": "zh",

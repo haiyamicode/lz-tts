@@ -187,6 +187,7 @@ class TestTextNorm(unittest.TestCase):
             "en-US": "twenty four seven",
             "es-ES": "veinticuatro horas al día, siete días a la semana",
             "fr-FR": "vingt-quatre heures sur vingt-quatre, sept jours sur sept",
+            "id-ID": "dua puluh empat jam sehari, tujuh hari seminggu",
             "it-IT": "ventiquattro ore su ventiquattro, sette giorni su sette",
             "ja-JP": "二十四時間、週七日",
             "ko-KR": "하루 이십사 시간, 주 칠일",
@@ -197,6 +198,21 @@ class TestTextNorm(unittest.TestCase):
         for language, spoken in expected.items():
             with self.subTest(language=language):
                 self.assertEqual(normalize_spoken_text("24/7", language), spoken)
+
+    def test_spoken_indonesian_reads_numbers_in_words(self):
+        # Digits went to the voice as written, which read a chapter heading's "Bab 1" in English ("Bab one").
+        expected = {
+            "Bab 1: Waktu Senja": "Bab satu: Waktu Senja",
+            "umpamanya 120 rupiah": "umpamanya seratus dua puluh rupiah",
+            "tahun 1920": "tahun seribu sembilan ratus dua puluh",
+            "naik 12,5 persen": "naik dua belas koma lima persen",
+            "sekitar 3,5 km": "sekitar tiga koma lima kilometer",
+            "suhu 30°C": "suhu tiga puluh derajat Celsius",
+        }
+        for source, spoken in expected.items():
+            with self.subTest(source=source):
+                self.assertEqual(normalize_spoken_text(source, "id-ID"), spoken)
+        self.assertEqual(normalize_spoken_text("Bab 1", "ind"), "Bab satu")
 
     def test_spoken_normalization_uses_locale_owned_aliases(self):
         cases = {
