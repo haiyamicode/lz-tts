@@ -57,6 +57,8 @@ SERVING_FILES = {
     "nsfw-detection/marqo-nsfw-image-detection-384/README.md",
     "nsfw-detection/marqo-nsfw-image-detection-384/config.json",
     "nsfw-detection/marqo-nsfw-image-detection-384/model.safetensors",
+    "nsfw-detection/freepik-nsfw-image-detector/config.json",
+    "nsfw-detection/freepik-nsfw-image-detector/model.safetensors",
     "replacements/best.pt",
     "replacements/rules.jsonl",
     "semantic-classifier/best.pt",
