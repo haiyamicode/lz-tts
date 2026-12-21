@@ -479,6 +479,21 @@ class AlignerConfig(BaseModel):
     dtype: str = Field(default_factory=lambda: os.environ.get("ALIGNER_DTYPE", "float16"))
 
 
+class NudityConfig(BaseModel):
+    """The ``detect-nudity`` classifier (src/api/nudity_detection.py), in the worker process.
+
+    CPU by default (~1 s a picture) so it takes no VRAM from the rented 16 GB GPUs; a worker with
+    VRAM to spare sets ``cuda:N`` (~540 MB in bf16, 10-30 ms a picture). ``preload`` loads it at
+    start and keeps it resident; otherwise the first detection loads it.
+    """
+
+    device: str = Field(default_factory=lambda: os.environ.get("NUDITY_DEVICE", "cpu"))
+    dtype: Literal["auto", "bfloat16", "float16", "float32"] = Field(
+        default_factory=lambda: os.environ.get("NUDITY_DTYPE", "auto")
+    )
+    preload: bool = Field(default_factory=lambda: _env_bool("NUDITY_PRELOAD", False))
+
+
 class TranscribeConfig(BaseModel):
     """Qwen3-ASR speech-to-text (the ``transcribe`` task), hosted in its own GPU process."""
 
@@ -612,6 +627,7 @@ class ServerConfig(BaseModel):
     ssml: SSMLConfig = Field(default_factory=SSMLConfig)
     aligner: AlignerConfig = Field(default_factory=AlignerConfig)
     transcribe: TranscribeConfig = Field(default_factory=TranscribeConfig)
+    nudity: NudityConfig = Field(default_factory=NudityConfig)
     media: MediaConfig = Field(default_factory=MediaConfig)
     load: LoadConfig = Field(default_factory=LoadConfig)
 
@@ -6555,7 +6571,9 @@ class LzTtsInferenceSession:
         self.voice_enhancer = VoiceEnhancer(
             os.environ.get("VOICE_ENHANCE_TMP_DIR", "data/voice-enhance/tmp")
         )
-        self.nudity_detector = NudityDetector()
+        self.nudity_detector = NudityDetector(
+            device=self.config.nudity.device, dtype=self.config.nudity.dtype
+        )
         self.face_detector = FaceDetector()
         self.language_identifier = SpokenLanguageIdentifier()
         self.text_embedder = TextEmbedder()
@@ -6568,6 +6586,9 @@ class LzTtsInferenceSession:
         # Loading (checkpoints are staged on the CPU) leaves freed heap behind.
         with self._heap_trimmer.busy():
             await _start_inference_runtime(self.config)
+            if self.config.nudity.preload:
+                # Held resident from here on, rather than loaded by the first detection.
+                await asyncio.to_thread(self.nudity_detector.load)
         self._started = True
 
     async def close(self) -> None:
