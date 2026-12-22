@@ -21,9 +21,15 @@ from pydantic import BaseModel, Field, model_validator
 from .language_id import LanguageInputError, decode_audio_16k_mono
 
 SAMPLE_RATE = 16000
-# Longest input decoded for one request. Longer audio is still transcribed in
-# full: the model splits it into chunks internally.
+# Longest input decoded for one request.
 MAX_SECONDS = 3600.0
+# Audio is transcribed in pieces of about this long, cut where it is quietest. The model writes at
+# most 512 tokens a piece (max_new_tokens), so a long piece comes back with its end missing; and its
+# attention memory grows with the square of the piece (10 minutes at once: 11.6 GB, in 60 s pieces: 3.5).
+CHUNK_SECONDS = 60.0
+CHUNK_BATCH_SIZE = 4
+# Written without spaces between words, so nothing goes between their pieces.
+_UNSPACED_CODES = frozenset({"zh", "yue", "ja", "th"})
 DEFAULT_MODEL_DIR = "data/qwen3-asr-0.6b"
 
 # ISO 639-1 (plus the few codes Qwen uses with a non-ISO name) -> the language
@@ -121,6 +127,43 @@ def language_code(qwen_name: str | None) -> str | None:
     return _CODES_BY_NAME.get(qwen_name.strip())
 
 
+def spoken_language(pieces: list[tuple[str | None, str]]) -> str | None:
+    """The language most of the text is in, of each piece's (language, text)."""
+    lengths: dict[str, int] = {}
+    for language, text in pieces:
+        if language:
+            lengths[language] = lengths.get(language, 0) + len(text)
+    return max(lengths, key=lengths.__getitem__) if lengths else None
+
+
+def join_chunks(texts: list[str], code: str | None) -> tuple[str, list[tuple[str, int]]]:
+    """The pieces' texts as one, in order, with each piece's trimmed text and where it starts in it."""
+    gap = "" if code in _UNSPACED_CODES else " "
+    joined = ""
+    starts: list[tuple[str, int]] = []
+    for text in map(str.strip, texts):
+        if joined and text:
+            joined += gap
+        starts.append((text, len(joined)))
+        joined += text
+    return joined, starts
+
+
+def shift_words(words: list[dict[str, Any]], seconds: float, chars: int) -> list[dict[str, Any]]:
+    """One piece's word timings (and their tokens') moved to its place in the whole recording and text."""
+    return [
+        {
+            **word,
+            "start": round(word["start"] + seconds, 3),
+            "end": round(word["end"] + seconds, 3),
+            "charStart": word["charStart"] + chars,
+            "charEnd": word["charEnd"] + chars,
+            **({"tokens": shift_words(word["tokens"], seconds, chars)} if word.get("tokens") else {}),
+        }
+        for word in words
+    ]
+
+
 def decode_transcribe_audio(audio: bytes) -> np.ndarray:
     """Decode the request's audio to float32 16 kHz mono, at most MAX_SECONDS long."""
     try:
@@ -154,20 +197,36 @@ class QwenTranscriber:
             self.model_dir,
             dtype=self.dtype,
             device_map=self.device,
-            max_inference_batch_size=8,
+            max_inference_batch_size=CHUNK_BATCH_SIZE,
             max_new_tokens=512,
         )
 
     def transcribe(self, audio: np.ndarray, language: str | None) -> dict[str, Any]:
-        """Return {text, language (Qwen's name), languageCode}; audio is float32 16 kHz mono."""
+        """Return {text, language (Qwen's name), languageCode, pieces}; audio is float32 16 kHz mono.
+
+        ``pieces``: each piece's {text, charStart (in ``text``), startSample, endSample}, for its
+        words to be timed on its own audio.
+        """
+        from qwen_asr.inference.utils import split_audio_into_chunks
+
         self.load()
+        audio = np.asarray(audio, dtype=np.float32).reshape(-1)
+        chunks = [part for part, _ in split_audio_into_chunks(audio, SAMPLE_RATE, CHUNK_SECONDS)]
         results = self._model.transcribe(
-            audio=[(np.asarray(audio, dtype=np.float32).reshape(-1), SAMPLE_RATE)],
-            language=[qwen_language(language)],
+            audio=[(chunk, SAMPLE_RATE) for chunk in chunks],
+            language=[qwen_language(language)] * len(chunks),
         )
-        result = results[0]
+        spoken = spoken_language([(result.language, result.text or "") for result in results])
+        code = language_code(spoken)
+        text, starts = join_chunks([result.text or "" for result in results], code)
+        ends = np.cumsum([len(chunk) for chunk in chunks]).tolist()
         return {
-            "text": (result.text or "").strip(),
-            "language": result.language,
-            "languageCode": language_code(result.language),
+            "text": text,
+            "language": spoken,
+            "languageCode": code,
+            "pieces": [
+                {"text": piece, "charStart": start, "startSample": end - len(chunk), "endSample": end}
+                for (piece, start), chunk, end in zip(starts, chunks, ends)
+                if piece
+            ],
         }

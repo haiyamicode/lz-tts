@@ -22,6 +22,8 @@ lipsync   -> {"path", "seed", "item", "metrics", "files"?: {"still<k>": path}}
     body: {"job_id", "payload": h3.lipsync payload, "output_dir"}
 imagegen  -> {"path", "seed", "item", "metrics"}  (a PNG)
     body: {"job_id", "payload": h3.imagegen payload, "output_dir"}
+separate  -> {"path": speech FLAC, "background_path": background FLAC, "duration"}
+    body: {"job_id"?, "input_path": any audio or video file, "output_dir"}: BS-RoFormer, a block at a time
 cancel    -> {"running": bool}  (never waits for the GPU)
     body: {"job_id"}: that job stops at its next check (``cancel.py``) and is answered with a
     ``cancelled`` error; a job not started yet stops as it starts.
@@ -45,11 +47,12 @@ import paths  # noqa: F401  (sets the offline Hugging Face cache before model im
 import progress
 from channel import RequestError
 
-FEATURES = ("music", "videogen", "lipsync", "imagegen")
+FEATURES = ("music", "videogen", "lipsync", "imagegen", "separation")
 H3_FEATURES = ("videogen", "lipsync", "imagegen")
 
 _state: dict = {"status": "starting", "reason": "loading models", "features": []}
 _pipeline = None  # MusicPipeline when music is enabled
+_separator = None  # VocalSeparator when separation is enabled without music (else the pipeline's)
 _gpu_lock = threading.Lock()
 _h3_resident = False
 
@@ -81,6 +84,14 @@ class RevoiceBody(BaseModel):
 
     song_path: str
     reference_path: str
+    output_dir: str
+    job_id: str | None = None
+
+
+class SeparateBody(BaseModel):
+    """A recording split into its speech (the vocal stem) and everything else (music, effects)."""
+
+    input_path: str
     output_dir: str
     job_id: str | None = None
 
@@ -186,6 +197,53 @@ def revoice(body: RevoiceBody) -> dict[str, Any]:
     return {"path": str(result.path), "mode": result.mode}
 
 
+def separate(body: SeparateBody) -> dict[str, Any]:
+    _require("separation")
+    import tempfile
+
+    from separation import decode_stereo, separate_file
+
+    source = Path(body.input_path)
+    if not source.is_file():
+        raise RequestError("input_path is not a file")
+    output_dir = Path(body.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    speech, background = output_dir / "speech.flac", output_dir / "background.flac"
+    with _gpu_lock, progress.job(body.job_id), _cancellable(body.job_id):
+        _release_h3()
+        progress.report("preparing")
+        with tempfile.TemporaryDirectory(prefix="separate-", dir=output_dir) as work:
+            wav = Path(work) / "mix.wav"
+            try:
+                decode_stereo(source, wav)
+            except ValueError as exc:
+                raise RequestError(str(exc)) from exc
+            separator = _separator_for_job()
+
+            def report(done: int, total: int) -> None:
+                cancel.check()
+                # Reported in thousandths of the recording.
+                progress.step(int(1000 * done / max(total, 1)), 1000)
+
+            duration = separate_file(separator, wav, speech, background, on_progress=report)
+        progress.report("finishing")
+    return {"path": str(speech), "background_path": str(background), "duration": duration}
+
+
+def _separator_for_job():
+    """BS-RoFormer on the GPU: the music pipeline's own (its other models unloaded), or ours."""
+    global _separator
+    if _pipeline is not None:
+        with _pipeline._lock:  # noqa: SLF001
+            _pipeline._activate("split")  # noqa: SLF001
+        return _pipeline.separator
+    if _separator is None:
+        from separation import VocalSeparator
+
+        _separator = VocalSeparator(device=_state.get("device", "cuda:0"))
+    return _separator
+
+
 @contextlib.contextmanager
 def _cancellable(job_id: str | None) -> Iterator[None]:
     """Runs ``job_id`` under :mod:`cancel`; a cancelled job is answered as a ``cancelled`` error.
@@ -271,6 +329,7 @@ OPERATIONS: dict[str, channel.Operation] = {
     "videogen": _operation(H3Body, lambda body: _run_h3("videogen", body)),
     "lipsync": _operation(H3Body, lambda body: _run_h3("lipsync", body)),
     "imagegen": _operation(H3Body, lambda body: _run_h3("imagegen", body)),
+    "separate": _operation(SeparateBody, separate),
     "cancel": _operation(CancelBody, cancel_job),
 }
 
@@ -360,6 +419,7 @@ def main() -> None:
     if unknown or not features:
         parser.error(f"--features takes a non-empty subset of {FEATURES}, got {args.features!r}")
     _state["features"] = features
+    _state["device"] = args.device
     # The channel first: a load that finishes before the first request still has somewhere to report.
     channel.connect()
     threading.Thread(target=_load, args=(features, args.device, args.fp16), daemon=True).start()

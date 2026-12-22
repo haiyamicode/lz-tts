@@ -281,7 +281,7 @@ def test_pinning_speech_pins_the_aligner():
     assert LoadConfig(pinned=["aligner"]).pinned == ["aligner"]
     # A footprint override keeps the other defaults.
     assert LoadConfig(footprints_gb={"voxcpm": 9.0}).footprints_gb == {
-        "speech": 2.5, "aligner": 1.5, "voxcpm": 9.0, "transcribe": 2.5,
+        "speech": 2.5, "aligner": 1.5, "voxcpm": 9.0, "transcribe": 4.0,
     }
 
 

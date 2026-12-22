@@ -67,6 +67,7 @@ from .downloads import (
     MAX_REFERENCE_BYTES,
     DownloadError,
     fetch_bytes,
+    fetch_to_file,
 )
 from .media import (
     H3Pace,
@@ -98,6 +99,14 @@ from .text_chunking import (
     expand_chunks,
     sparrow_batch_weights,
 )
+from .dubbing import (
+    MAX_DUB_INPUT_BYTES,
+    DOWNLOAD_TIMEOUT_SECONDS,
+    DiarizeConfig,
+    DiarizeRequest,
+    Diarization,
+    SeparateAudioRequest,
+)
 from .language_id import LanguageDetectRequest, LanguageInputError, SpokenLanguageIdentifier
 from .text_embed import TextEmbedder, TextEmbedRequest
 from .transcribe import (
@@ -106,6 +115,7 @@ from .transcribe import (
     ForceAlignRequest,
     TranscribeRequest,
     decode_transcribe_audio,
+    shift_words,
 )
 from .residency import SWAPPABLE_ENGINES, EngineResidency, ResidencyJob, ResidencySnapshot
 from .face_detection import FaceDetector, FaceDetectRequest, FaceInputError
@@ -515,6 +525,8 @@ class MediaConfig(BaseModel):
     videogen: bool = False
     lipsync: bool = False
     imagegen: bool = False
+    # BS-RoFormer speech / background split (``separate-audio``), for dubbing.
+    separation: bool = False
     python: str = "src/media_runtime/.venv/bin/python"
     runtime_dir: str = "src/media_runtime"
     # Where a finished render waits to be uploaded. Keep it on the filesystem the runtime renders
@@ -553,9 +565,11 @@ class MediaConfig(BaseModel):
     # On a rented machine, render one still (machine_fitness.H3_TEST_STILL) under the imagegen pace before
     # pulling any H3 work: a machine too slow for H3 fails the still instead of a customer's job.
     h3_fitness_test: bool = True
+    # An hour of recording separates in ~4 min on the 3090; the rest is a slow disk's margin.
+    separation_timeout_seconds: float = Field(default=3600.0, gt=0)
 
     def features(self) -> list[str]:
-        return [name for name in ("music", "videogen", "lipsync", "imagegen") if getattr(self, name)]
+        return [name for name in ("music", "videogen", "lipsync", "imagegen", "separation") if getattr(self, name)]
 
 
 class SSMLConfig(BaseModel):
@@ -568,7 +582,7 @@ class SSMLConfig(BaseModel):
     voxcpm_ipa_refinement_passes: int = Field(default=1, ge=0)
 
 
-_DEFAULT_FOOTPRINTS_GB = {"speech": 2.5, "aligner": 1.5, "voxcpm": 10.0, "transcribe": 2.5}
+_DEFAULT_FOOTPRINTS_GB = {"speech": 2.5, "aligner": 1.5, "voxcpm": 10.0, "transcribe": 4.0}
 
 
 class LoadConfig(BaseModel):
@@ -587,7 +601,7 @@ class LoadConfig(BaseModel):
     mode: Literal["all", "on-demand"] = "all"
     budget_gb: float | None = Field(default=None, gt=0)
     # Peak VRAM of each engine, GB, measured on the 3090 with the server config defaults: voxcpm
-    # preallocates gpu_memory_utilization x the GPU (0.4 x 24 GB), transcribe 2.2 GB, speech
+    # preallocates gpu_memory_utilization x the GPU (0.4 x 24 GB), transcribe 3.9 GB, speech
     # 2.0 loaded (Sparrow 1.0 + Seed-VC 1.1) and aligner 1.2 (CTC 0.7 + semantic classifier 0.6), plus room
     # to run. An engine left out uses the whole budget less the pinned engines: media (ComfyUI
     # keeps models cached in whatever is free, 20.4 GB measured), so it shares the GPU only with
@@ -629,6 +643,7 @@ class ServerConfig(BaseModel):
     transcribe: TranscribeConfig = Field(default_factory=TranscribeConfig)
     nudity: NudityConfig = Field(default_factory=NudityConfig)
     media: MediaConfig = Field(default_factory=MediaConfig)
+    diarize: DiarizeConfig = Field(default_factory=DiarizeConfig)
     load: LoadConfig = Field(default_factory=LoadConfig)
 
 
@@ -1091,6 +1106,8 @@ def _sparrow_chunk_segments(segments: Sequence[dict[str, Any]]) -> list[dict[str
 # Global state
 _inference_cache: OrderedDict[str, PiperInference] = OrderedDict()
 _server_config: ServerConfig = ServerConfig()
+# The ``diarize`` task's diarizer, when the config enables it (made at startup).
+_diarization: Diarization | None = None
 _speaker_routes: dict[str, tuple[str, Optional[int]]] = {}  # speaker -> (model, speaker_id or None)
 _lang_speaker_map: dict[str, str] = {}  # canonical locale -> speaker
 _splitter: MultilingualSplitter | None = None
@@ -1527,6 +1544,7 @@ _OPERATION_CLAIMS: dict[str, tuple[str, ...]] = {
     "videogen-chain-decode": ("media",),
     "imagegen": ("media",),
     "lipsync": ("media",),
+    "separate-audio": ("media",),
 }
 
 
@@ -6098,7 +6116,7 @@ async def _start_inference_runtime(config: ServerConfig) -> None:
     global _seed_vc_backend
     global _voxcpm_runtime
     global _sparrow_model_info, _seed_vc_info
-    global _startup_loader_task, _deferred_loader_task, _residency
+    global _startup_loader_task, _deferred_loader_task, _residency, _diarization
 
     _server_config = config
     startup_started = time.perf_counter()
@@ -6239,6 +6257,12 @@ async def _start_inference_runtime(config: ServerConfig) -> None:
             )
     else:
         _LOGGER.info("PiperTTS backend disabled")
+
+    if _server_config.diarize.enabled:
+        diarization = Diarization(_server_config.diarize, PROJECT_ROOT)
+        with _logged_startup_step("diarize", onnx_dir=str(diarization.onnx_dir)):
+            await asyncio.to_thread(diarization.load)
+        _diarization = diarization
 
     _startup_loader_task = asyncio.create_task(load_models_background())
     await _startup_loader_task
@@ -6939,6 +6963,13 @@ class LzTtsInferenceSession:
                     result = await self._force_align(request_data)
             except TranscribeInputError as exc:
                 raise InferenceOperationError(400, str(exc)) from exc
+        elif operation == "separate-audio":
+            try:
+                result = await self._separate_audio(request_data, progress, cancelled)
+            except MediaInputError as exc:
+                raise InferenceOperationError(exc.status_code, str(exc)) from exc
+        elif operation == "diarize":
+            result = await self._diarize(request_data, progress)
         elif operation in ("generate-music", "videogen", "videogen-chain-decode", "lipsync", "imagegen"):
             try:
                 if operation == "generate-music":
@@ -7071,7 +7102,7 @@ class LzTtsInferenceSession:
         if not _server_config.transcribe.enabled:
             raise InferenceOperationError(503, "transcribe is not enabled on this worker")
         request = TranscribeRequest.model_validate(request_data)
-        # Qwen reads the whole clip in one pass, so the stages are all there is to say about it:
+        # Qwen reads the whole clip in one call, so the stages are all there is to say about it:
         # fetching and decoding the audio, reading it, then timing the words of what it heard.
         if progress is not None:
             progress("preparing", None, None)
@@ -7095,7 +7126,19 @@ class LzTtsInferenceSession:
         if request.timestamps:
             if progress is not None:
                 progress("finishing", None, None)
-            data["timestamps"] = await self._transcript_timestamps(text, audio, language)
+            # Each piece on its own audio: the aligner's work grows with length squared, and an hour
+            # at once would hold up every other job's timings (it is one process) for many minutes.
+            data["timestamps"] = [
+                word
+                for piece in transcript.get("pieces") or []
+                for word in shift_words(
+                    await self._transcript_timestamps(
+                        piece["text"], audio[piece["startSample"] : piece["endSample"]], language
+                    ),
+                    piece["startSample"] / TRANSCRIBE_SAMPLE_RATE,
+                    piece["charStart"],
+                )
+            ]
         return InferenceResult(kind="json", data=data)
 
     async def _force_align(self, request_data: dict[str, Any]) -> InferenceResult:
@@ -7188,6 +7231,80 @@ class LzTtsInferenceSession:
             data={key: produced[key] for key in ("seed", "mode") if key in produced},
             scratch=scratch,
         )
+
+    async def _separate_audio(
+        self,
+        request_data: dict[str, Any],
+        progress: ProgressSink | None = None,
+        cancelled: asyncio.Event | None = None,
+    ) -> InferenceResult:
+        """A recording (audio or video) split into its speech, the result's file, and everything else,
+        its ``background`` file; both 16-bit stereo FLAC at 44.1 kHz (src/api/dubbing.py)."""
+        config = _server_config.media
+        if not config.separation:
+            raise InferenceOperationError(503, "separate-audio is not enabled on this worker")
+        try:
+            request = SeparateAudioRequest.model_validate(request_data)
+        except ValidationError as exc:
+            raise InferenceOperationError(400, f"Invalid separate-audio request: {exc}") from exc
+        job_id = f"separate-audio-{uuid.uuid4().hex}"
+        if progress is not None:
+            progress("preparing", None, None)
+        await _await_engine_ready("media")
+        scratch = _media_scratch_dir("separate-audio")
+        try:
+            try:
+                source = await fetch_to_file(
+                    request.audio_url,
+                    scratch / "input",
+                    MAX_DUB_INPUT_BYTES,
+                    url_name="audio_url",
+                    timeout_seconds=DOWNLOAD_TIMEOUT_SECONDS,
+                )
+            except DownloadError as exc:
+                raise InferenceOperationError(exc.status_code, str(exc)) from exc
+            body = {"job_id": job_id, "input_path": str(source), "output_dir": str(scratch)}
+            with listening_for_progress(job_id, progress):
+                produced = await _ensure_media_runtime().request(
+                    "separate", body, config.separation_timeout_seconds, cancelled
+                )
+            source.unlink(missing_ok=True)
+        except BaseException:
+            shutil.rmtree(scratch, ignore_errors=True)
+            raise
+        return InferenceResult(
+            kind="audio",
+            content_type="audio/flac",
+            file=ResultFile("audio/flac", path=Path(produced["path"])),
+            files={"background": ResultFile("audio/flac", path=Path(produced["background_path"]))},
+            data={"duration": produced["duration"]},
+            scratch=scratch,
+        )
+
+    async def _diarize(
+        self, request_data: dict[str, Any], progress: ProgressSink | None = None
+    ) -> InferenceResult:
+        """Who speaks when, and each speaker's cleanest stretches to clone from (src/api/dubbing.py)."""
+        if _diarization is None:
+            raise InferenceOperationError(503, "diarize is not enabled on this worker")
+        try:
+            request = DiarizeRequest.model_validate(request_data)
+        except ValidationError as exc:
+            raise InferenceOperationError(400, f"Invalid diarize request: {exc}") from exc
+
+        async def fetch(url: str, dest: Path, url_name: str) -> Path:
+            try:
+                return await fetch_to_file(
+                    url, dest, MAX_DUB_INPUT_BYTES, url_name=url_name, timeout_seconds=DOWNLOAD_TIMEOUT_SECONDS
+                )
+            except DownloadError as exc:
+                raise InferenceOperationError(exc.status_code, str(exc)) from exc
+
+        try:
+            data = await _diarization.run(request, fetch, progress)
+        except ValueError as exc:
+            raise InferenceOperationError(400, str(exc)) from exc
+        return InferenceResult(kind="json", data=data)
 
     async def _render_h3(
         self,
@@ -7380,6 +7497,8 @@ class SyncTaskInput(BaseModel):
         "videogen-chain-decode",
         "lipsync",
         "imagegen",
+        "separate-audio",
+        "diarize",
     ]
     request: dict[str, Any]
 

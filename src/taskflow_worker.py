@@ -61,6 +61,8 @@ TASK_TYPES = (
     "videogen-chain-decode",
     "lipsync",
     "imagegen",
+    "separate-audio",
+    "diarize",
 )
 # Media runtime task types: advertised only when the worker's server config ``media`` enables them.
 _MEDIA_TASK_TYPES = {
@@ -69,10 +71,11 @@ _MEDIA_TASK_TYPES = {
     "videogen-chain-decode": "videogen",
     "lipsync": "lipsync",
     "imagegen": "imagegen",
+    "separate-audio": "separation",
 }
 # Task types whose work runs long enough that the person waiting needs to see it moving. The rest
 # answer in seconds, where a report would land after the result it was about.
-_REPORTED_TASK_TYPES = frozenset({*_MEDIA_TASK_TYPES, "transcribe"})
+_REPORTED_TASK_TYPES = frozenset({*_MEDIA_TASK_TYPES, "transcribe", "diarize"})
 
 # Task types whose payload carries no operation field: the task type implies
 # exactly one operation. Everything else (tts-synthesis, tts-fallback) reads payload["operation"].
@@ -90,6 +93,8 @@ _TYPE_OPERATIONS = {
     "videogen-chain-decode": "videogen-chain-decode",
     "lipsync": "lipsync",
     "imagegen": "imagegen",
+    "separate-audio": "separate-audio",
+    "diarize": "diarize",
 }
 
 
@@ -234,6 +239,8 @@ def served_task_types(config: Any) -> tuple[str, ...]:
     off = {task_type for task_type, feature in _MEDIA_TASK_TYPES.items() if not getattr(config.media, feature)}
     if not config.transcribe.enabled:
         off.add("transcribe")
+    if not config.diarize.enabled:
+        off.add("diarize")
     if not config.engines.voxcpm:
         # tts-synthesis is Falcon's (the API sends Sparrow routes as tts-fallback).
         off.update({"voice-design", "tts-synthesis"})
@@ -1387,7 +1394,11 @@ async def _upload_result(
             raise RuntimeError("LZAI returned an empty audio artifact")
         # A result's further files (a continuable clip's lastFrame) each go to the artifact the
         # API named for it; one it didn't name would be lost, so that is the API's bug to fix.
-        file_ids = lease["payload"].get("artifactIds") or {}
+        file_ids = dict(lease["payload"].get("artifactIds") or {})
+        # separate-audio's background stem may be named on its own (``backgroundArtifactId``).
+        background_id = lease["payload"].get("backgroundArtifactId")
+        if isinstance(background_id, str) and "background" not in file_ids:
+            file_ids["background"] = background_id
         files = result.files or {}
         missing = sorted(name for name in files if not isinstance(file_ids.get(name), str))
         if missing:
@@ -1425,6 +1436,9 @@ async def _upload_result(
         }
         if duration is not None:
             completion["duration"] = duration
+        if "background" in files:
+            completion["backgroundArtifactId"] = file_ids["background"]
+            completion["backgroundBytes"] = files["background"].size
         if _media_job(lease):
             await taskflow.deliver_media(lease, completion)
         token = _callback_token(lease)
