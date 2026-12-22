@@ -1640,6 +1640,9 @@ async def _process_leases(
         for upload in uploads:
             if upload is not None:
                 upload.cancel()
+        # Heartbeats renew every active lease: one left behind here would never
+        # expire, and its run would stay "processing" until this worker restarts.
+        _forget_leases(taskflow, works)
         raise
     except Exception as error:
         _LOGGER.exception("LZAI task batch planning or execution failed")
@@ -1663,17 +1666,22 @@ async def _process_leases(
         ack_failures = await acks.send(ack_items) if ack_items and acks is not None else {}
         await _settle_results(taskflow, results, ack_failures)
     finally:
-        for work in works:
-            taskflow.active_lease_ids.discard(work.lease["id"])
-            if work.staged_dir is not None:
-                shutil.rmtree(work.staged_dir, ignore_errors=True)
-            taskflow.dropped_lease_ids.pop(work.lease["id"], None)
-            taskflow.lease_cancel_events.pop(work.lease["id"], None)
+        _forget_leases(taskflow, works)
     for result in prepared:
         if isinstance(result, BaseException):
             # Let every lease finish cleaning up before the serve loop drops the
             # session and reconnects (only inference-runtime failures get here).
             raise result
+
+
+def _forget_leases(taskflow: TaskflowWorker, works: list[_LeaseWork]) -> None:
+    """Stop renewing these leases and drop what the worker kept for them."""
+    for work in works:
+        taskflow.active_lease_ids.discard(work.lease["id"])
+        if work.staged_dir is not None:
+            shutil.rmtree(work.staged_dir, ignore_errors=True)
+        taskflow.dropped_lease_ids.pop(work.lease["id"], None)
+        taskflow.lease_cancel_events.pop(work.lease["id"], None)
 
 
 async def _process_lease(
@@ -1886,6 +1894,7 @@ async def _serve_taskflow(
             heartbeat_task: asyncio.Task[None] | None = None
             reason = "taskflow connection lost"
             reconnect = True
+            backend_died = False
             # Leases in flight -> (task type, 1 if negative-priority else 0).
             running: dict[asyncio.Task[None], tuple[str, int]] = {}
             pull_failures = 0
@@ -1971,6 +1980,9 @@ async def _serve_taskflow(
                     _LOGGER.exception(
                         "Taskflow connection lost; reconnecting without reloading models"
                     )
+            except ChildWorkerDied:
+                backend_died = True
+                _LOGGER.exception("Inference backend died; rejoining Taskflow as a new session")
             except Exception:
                 _LOGGER.exception("Taskflow connection lost; reconnecting without reloading models")
             finally:
@@ -1988,6 +2000,11 @@ async def _serve_taskflow(
                     heartbeat_task.cancel()
                     with contextlib.suppress(asyncio.CancelledError):
                         await heartbeat_task
+            if backend_died:
+                # Joining as a new session makes the server requeue the leases that
+                # died with the backend at once, instead of when they expire.
+                taskflow.session_id = None
+                taskflow.session_token = None
             if not reconnect:
                 await asyncio.sleep(_RECONNECT_BASE_DELAY)
                 continue
