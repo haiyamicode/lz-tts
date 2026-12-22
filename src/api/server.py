@@ -122,6 +122,7 @@ from .face_detection import FaceDetector, FaceDetectRequest, FaceInputError
 from .job_progress import ProgressSink, listening as listening_for_progress
 from .nudity_detection import NudityDetectRequest, NudityDetector, NudityInputError
 from .voice_anchor import ANCHOR_SEED, LANGUAGE_ANCHORS, VoiceAnchorRequest, anchor_language
+from .voice_change import VoiceChangeInputError, VoiceChangeRequest, decode_song, decode_speech
 from .voice_enhance import VoiceEnhanceRequest, VoiceEnhancer, fetch_sample as fetch_voice_sample
 from .voxcpm_runtime import VoxCPMRuntime
 from .worker_common import ChildWorkerDied, EngineClient, WorkerProcessClient
@@ -1545,6 +1546,7 @@ _OPERATION_CLAIMS: dict[str, tuple[str, ...]] = {
     "imagegen": ("media",),
     "lipsync": ("media",),
     "separate-audio": ("media",),
+    "voice-change": ("speech",),
 }
 
 
@@ -2368,6 +2370,27 @@ def _assemble_pcm_item_audio(parts: list[tuple[np.ndarray, int]]) -> tuple[np.nd
         for audio, source_rate in parts
     ]
     return np.concatenate(normalized, axis=0), target_rate
+
+
+async def _fetch_recording(url: str, dest: Path) -> Path:
+    """A recording of the user's for the voice changer, fetched to ``dest``."""
+    try:
+        return await fetch_to_file(
+            url, dest, MAX_DUB_INPUT_BYTES, url_name="audio_url", timeout_seconds=DOWNLOAD_TIMEOUT_SECONDS
+        )
+    except DownloadError as exc:
+        raise InferenceOperationError(exc.status_code, str(exc)) from exc
+
+
+async def _fetch_song(url: str, scratch: Path) -> Path:
+    """A song of the user's for the voice changer, as the WAV the media runtime reads."""
+    source = await _fetch_recording(url, scratch / "song-input")
+    try:
+        return await asyncio.to_thread(decode_song, source, scratch / "song-input.wav")
+    except VoiceChangeInputError as exc:
+        raise InferenceOperationError(400, str(exc)) from exc
+    finally:
+        source.unlink(missing_ok=True)
 
 
 async def _convert_generated_audio_to_sample_batch(
@@ -6936,6 +6959,8 @@ class LzTtsInferenceSession:
             result = outcome
         elif operation == "voice-enhance":
             result = await self._enhance(VoiceEnhanceRequest.model_validate(request_data))
+        elif operation == "voice-change":
+            result = await self._change_voice(request_data)
         elif operation == "voice-anchor":
             result = await self._voice_anchor(VoiceAnchorRequest.model_validate(request_data))
         elif operation == "detect-nudity":
@@ -7018,6 +7043,30 @@ class LzTtsInferenceSession:
                 "seed": ANCHOR_SEED,
             },
         )
+
+    async def _change_voice(self, request_data: dict[str, Any]) -> InferenceResult:
+        """A spoken recording in another voice, its words and timing kept (src/api/voice_change.py)."""
+        if not _engine_enabled("seed_vc"):
+            raise InferenceOperationError(503, "voice-change is not enabled on this worker")
+        try:
+            request = VoiceChangeRequest.model_validate(request_data)
+        except ValidationError as exc:
+            raise InferenceOperationError(400, f"Invalid voice-change request: {exc}") from exc
+        await _await_engine_ready("seed_vc")
+        rate = _get_seed_vc_backend().sample_rate
+        with tempfile.TemporaryDirectory(prefix="voice-change-") as scratch:
+            source = await _fetch_recording(request.audio_url, Path(scratch) / "input")
+            try:
+                audio = await asyncio.to_thread(decode_speech, source, rate)
+            except VoiceChangeInputError as exc:
+                raise InferenceOperationError(400, str(exc)) from exc
+        converted, _ = await _convert_generated_audio_to_sample_batch(
+            source_audios=[audio],
+            source_sample_rates=[rate],
+            reference_url=request.reference_url,
+            output_format="wav",
+        )
+        return InferenceResult(kind="audio", content_type="audio/wav", audio=converted[0][0], data={})
 
     async def _enhance(self, request: VoiceEnhanceRequest) -> InferenceResult:
         # The sample is fetched to a file: ffmpeg reads it from there, and nothing here has a use
@@ -7202,7 +7251,7 @@ class LzTtsInferenceSession:
         if request_data.get("stage") == "revoice":
             request = MusicRevoiceRequest.model_validate(request_data)
             _check_staged_paths(request)
-            command, body = "revoice", {"song_path": request.song_path}
+            command, body = "revoice", request.model_dump(include={"song_path"}, exclude_none=True)
         else:
             request = MusicRequest.model_validate(request_data)
             command, body = "generate", request.model_dump(exclude={"reference_url", "stage"}, exclude_none=True)
@@ -7217,6 +7266,8 @@ class LzTtsInferenceSession:
             body["output_dir"] = str(scratch)
             if request.reference_url:
                 body["reference_path"] = str(await fetch_reference(request.reference_url, scratch / "reference"))
+            if isinstance(request, MusicRevoiceRequest) and request.song_url:
+                body["song_path"] = str(await _fetch_song(request.song_url, scratch))
             with listening_for_progress(job_id, progress):
                 produced = await _ensure_media_runtime().request(
                     command, body, config.music_timeout_seconds, cancelled
@@ -7485,6 +7536,7 @@ class SyncTaskInput(BaseModel):
         "synthesize",
         "voice-design",
         "voice-enhance",
+        "voice-change",
         "voice-anchor",
         "detect-nudity",
         "detect-face",

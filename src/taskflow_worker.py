@@ -50,6 +50,7 @@ TASK_TYPES = (
     "tts-fallback",
     "voice-design",
     "voice-enhance",
+    "voice-change",
     "nudity-detect",
     "face-detect",
     "language-detect",
@@ -82,6 +83,7 @@ _REPORTED_TASK_TYPES = frozenset({*_MEDIA_TASK_TYPES, "transcribe", "diarize"})
 _TYPE_OPERATIONS = {
     "voice-design": "voice-design",
     "voice-enhance": "voice-enhance",
+    "voice-change": "voice-change",
     "nudity-detect": "detect-nudity",
     "face-detect": "detect-face",
     "language-detect": "detect-language",
@@ -104,6 +106,7 @@ _TYPE_ENGINES = {
     "tts-synthesis": ("voxcpm",),
     "tts-fallback": ("pipertts", "seed_vc"),
     "voice-design": ("voxcpm",),
+    "voice-change": ("seed_vc",),
     "transcribe": ("transcribe",),
     **{task_type: ("media",) for task_type in _MEDIA_TASK_TYPES},
 }
@@ -163,6 +166,7 @@ _TYPE_SWAP_ENGINE = {
     "tts-synthesis": "voxcpm",
     "tts-fallback": "speech",
     "voice-design": "voxcpm",
+    "voice-change": "speech",
     "force-align": "aligner",
     "transcribe": "transcribe",
     **{task_type: "media" for task_type in _MEDIA_TASK_TYPES},
@@ -246,6 +250,8 @@ def served_task_types(config: Any) -> tuple[str, ...]:
         off.update({"voice-design", "tts-synthesis"})
     if not config.engines.pipertts:
         off.add("tts-fallback")
+    if not config.engines.seed_vc:
+        off.add("voice-change")
     return tuple(task_type for task_type in TASK_TYPES if task_type not in off)
 _REQUEST_TIMEOUT = httpx.Timeout(connect=30.0, read=900.0, write=900.0, pool=30.0)
 # Join, heartbeat, pull, settle and leave are small requests (pulls long-poll
@@ -828,7 +834,7 @@ async def _stage_lease_inputs(taskflow: TaskflowWorker, work: _LeaseWork) -> _Le
             wanted.update({f"chunk{index}": artifact_id for index, artifact_id in enumerate(ids)})
         request = {key: value for key, value in request.items()
                    if key not in ("state_artifact_id", "boundary_artifact_id", "audio_artifact_id", "chunk_artifact_ids")}
-    elif work.task_type == "generate-music" and request.get("stage") == "revoice":
+    elif work.task_type == "generate-music" and request.get("song_artifact_id"):
         # A staged song's revoice: the song its first step rendered.
         wanted = {"song_path": request.get("song_artifact_id")}
         request = {key: value for key, value in request.items() if key != "song_artifact_id"}
