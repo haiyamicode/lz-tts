@@ -212,13 +212,22 @@ class MusicRevoiceRequest(BaseModel):
     rendered (no ``reference_url``), its lead vocal re-voiced toward ``reference_url``. Each step is a task
     of its own, so other jobs take turns on the GPU between them. On a Taskflow lease the song is
     ``song_artifact_id``, the first step's artifact; the worker downloads it and sends ``song_path``.
+
+    The voice changer's songs come the same way with ``song_url``, any recording of the user's.
     """
 
     model_config = {"extra": "forbid"}
 
     stage: Literal["revoice"]
-    song_path: str = Field(min_length=1)
+    song_path: str | None = Field(default=None, min_length=1)
+    song_url: str | None = Field(default=None, min_length=1)
     reference_url: str = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _one_song(self) -> "MusicRevoiceRequest":
+        if (self.song_path is None) == (self.song_url is None):
+            raise ValueError("a revoice takes exactly one of song_path and song_url")
+        return self
 
 
 class VideogenPinnedFrame(BaseModel):
