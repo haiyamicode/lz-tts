@@ -67,8 +67,19 @@ def test_qwen_transcribes_vietnamese_clip():
 def test_pieces_join_with_spaces_only_where_the_language_has_them() -> None:
     from src.api.transcribe import join_chunks
 
-    assert join_chunks([" The town met. ", "", "It voted."], "en") == "The town met. It voted."
-    assert join_chunks(["町は集まった。", "投票した。"], "ja") == "町は集まった。投票した。"
+    text, starts = join_chunks([" The town met. ", "", "It voted."], "en")
+    assert text == "The town met. It voted."
+    assert [text[start : start + len(piece)] for piece, start in starts if piece] == ["The town met.", "It voted."]
+    assert join_chunks(["町は集まった。", "投票した。"], "ja")[0] == "町は集まった。投票した。"
+
+
+def test_a_piece_s_word_times_move_to_its_place_in_the_recording() -> None:
+    from src.api.transcribe import shift_words
+
+    word = {"word": "It", "start": 0.5, "end": 0.7, "charStart": 0, "charEnd": 2}
+    [moved] = shift_words([{**word, "tokens": [{**word, "word": "I", "charEnd": 1}]}], 60.0, 14)
+    assert (moved["start"], moved["end"], moved["charStart"], moved["charEnd"]) == (60.5, 60.7, 14, 16)
+    assert (moved["tokens"][0]["start"], moved["tokens"][0]["charEnd"]) == (60.5, 15)
 
 
 def test_the_language_is_the_one_most_of_the_text_is_in() -> None:
@@ -98,3 +109,7 @@ def test_a_long_recording_goes_in_as_pieces_that_together_are_all_of_it() -> Non
     assert max(lengths) <= CHUNK_SECONDS + 5
     assert asked["language"] == ["English"] * len(lengths)
     assert result["text"] == " ".join(f"part {i}" for i in range(len(lengths)))
+    for piece in result["pieces"]:
+        assert result["text"][piece["charStart"] :].startswith(piece["text"])
+    assert result["pieces"][0]["startSample"] == 0
+    assert result["pieces"][-1]["endSample"] == seconds * SAMPLE_RATE

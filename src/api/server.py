@@ -115,6 +115,7 @@ from .transcribe import (
     ForceAlignRequest,
     TranscribeRequest,
     decode_transcribe_audio,
+    shift_words,
 )
 from .residency import SWAPPABLE_ENGINES, EngineResidency, ResidencyJob, ResidencySnapshot
 from .face_detection import FaceDetector, FaceDetectRequest, FaceInputError
@@ -7101,7 +7102,7 @@ class LzTtsInferenceSession:
         if not _server_config.transcribe.enabled:
             raise InferenceOperationError(503, "transcribe is not enabled on this worker")
         request = TranscribeRequest.model_validate(request_data)
-        # Qwen reads the whole clip in one pass, so the stages are all there is to say about it:
+        # Qwen reads the whole clip in one call, so the stages are all there is to say about it:
         # fetching and decoding the audio, reading it, then timing the words of what it heard.
         if progress is not None:
             progress("preparing", None, None)
@@ -7125,7 +7126,19 @@ class LzTtsInferenceSession:
         if request.timestamps:
             if progress is not None:
                 progress("finishing", None, None)
-            data["timestamps"] = await self._transcript_timestamps(text, audio, language)
+            # Each piece on its own audio: the aligner's work grows with length squared, and an hour
+            # at once would hold up every other job's timings (it is one process) for many minutes.
+            data["timestamps"] = [
+                word
+                for piece in transcript.get("pieces") or []
+                for word in shift_words(
+                    await self._transcript_timestamps(
+                        piece["text"], audio[piece["startSample"] : piece["endSample"]], language
+                    ),
+                    piece["startSample"] / TRANSCRIBE_SAMPLE_RATE,
+                    piece["charStart"],
+                )
+            ]
         return InferenceResult(kind="json", data=data)
 
     async def _force_align(self, request_data: dict[str, Any]) -> InferenceResult:

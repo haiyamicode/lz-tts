@@ -136,9 +136,32 @@ def spoken_language(pieces: list[tuple[str | None, str]]) -> str | None:
     return max(lengths, key=lengths.__getitem__) if lengths else None
 
 
-def join_chunks(texts: list[str], code: str | None) -> str:
-    """The pieces' texts as one, in order."""
-    return ("" if code in _UNSPACED_CODES else " ").join(text for text in map(str.strip, texts) if text)
+def join_chunks(texts: list[str], code: str | None) -> tuple[str, list[tuple[str, int]]]:
+    """The pieces' texts as one, in order, with each piece's trimmed text and where it starts in it."""
+    gap = "" if code in _UNSPACED_CODES else " "
+    joined = ""
+    starts: list[tuple[str, int]] = []
+    for text in map(str.strip, texts):
+        if joined and text:
+            joined += gap
+        starts.append((text, len(joined)))
+        joined += text
+    return joined, starts
+
+
+def shift_words(words: list[dict[str, Any]], seconds: float, chars: int) -> list[dict[str, Any]]:
+    """One piece's word timings (and their tokens') moved to its place in the whole recording and text."""
+    return [
+        {
+            **word,
+            "start": round(word["start"] + seconds, 3),
+            "end": round(word["end"] + seconds, 3),
+            "charStart": word["charStart"] + chars,
+            "charEnd": word["charEnd"] + chars,
+            **({"tokens": shift_words(word["tokens"], seconds, chars)} if word.get("tokens") else {}),
+        }
+        for word in words
+    ]
 
 
 def decode_transcribe_audio(audio: bytes) -> np.ndarray:
@@ -179,7 +202,11 @@ class QwenTranscriber:
         )
 
     def transcribe(self, audio: np.ndarray, language: str | None) -> dict[str, Any]:
-        """Return {text, language (Qwen's name), languageCode}; audio is float32 16 kHz mono."""
+        """Return {text, language (Qwen's name), languageCode, pieces}; audio is float32 16 kHz mono.
+
+        ``pieces``: each piece's {text, charStart (in ``text``), startSample, endSample}, for its
+        words to be timed on its own audio.
+        """
         from qwen_asr.inference.utils import split_audio_into_chunks
 
         self.load()
@@ -190,8 +217,16 @@ class QwenTranscriber:
             language=[qwen_language(language)] * len(chunks),
         )
         spoken = spoken_language([(result.language, result.text or "") for result in results])
+        code = language_code(spoken)
+        text, starts = join_chunks([result.text or "" for result in results], code)
+        ends = np.cumsum([len(chunk) for chunk in chunks]).tolist()
         return {
-            "text": join_chunks([result.text or "" for result in results], language_code(spoken)),
+            "text": text,
             "language": spoken,
-            "languageCode": language_code(spoken),
+            "languageCode": code,
+            "pieces": [
+                {"text": piece, "charStart": start, "startSample": end - len(chunk), "endSample": end}
+                for (piece, start), chunk, end in zip(starts, chunks, ends)
+                if piece
+            ],
         }
