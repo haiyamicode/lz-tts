@@ -581,7 +581,7 @@ class SSMLConfig(BaseModel):
     voxcpm_ipa_refinement_passes: int = Field(default=1, ge=0)
 
 
-_DEFAULT_FOOTPRINTS_GB = {"speech": 2.5, "aligner": 1.5, "voxcpm": 10.0, "transcribe": 2.5}
+_DEFAULT_FOOTPRINTS_GB = {"speech": 2.5, "aligner": 1.5, "voxcpm": 10.0, "transcribe": 4.0}
 
 
 class LoadConfig(BaseModel):
@@ -600,7 +600,7 @@ class LoadConfig(BaseModel):
     mode: Literal["all", "on-demand"] = "all"
     budget_gb: float | None = Field(default=None, gt=0)
     # Peak VRAM of each engine, GB, measured on the 3090 with the server config defaults: voxcpm
-    # preallocates gpu_memory_utilization x the GPU (0.4 x 24 GB), transcribe 2.2 GB, speech
+    # preallocates gpu_memory_utilization x the GPU (0.4 x 24 GB), transcribe 3.9 GB, speech
     # 2.0 loaded (Sparrow 1.0 + Seed-VC 1.1) and aligner 1.2 (CTC 0.7 + semantic classifier 0.6), plus room
     # to run. An engine left out uses the whole budget less the pinned engines: media (ComfyUI
     # keeps models cached in whatever is free, 20.4 GB measured), so it shares the GPU only with
