@@ -108,6 +108,7 @@ from .dubbing import (
     SeparateAudioRequest,
 )
 from .language_id import LanguageDetectRequest, LanguageInputError, SpokenLanguageIdentifier
+from .speech_duration import SpeechDurationRequest
 from .text_embed import TextEmbedder, TextEmbedRequest
 from .transcribe import (
     SAMPLE_RATE as TRANSCRIBE_SAMPLE_RATE,
@@ -6980,6 +6981,8 @@ class LzTtsInferenceSession:
                 raise InferenceOperationError(400, str(exc)) from exc
         elif operation == "text-embed":
             result = await self._embed_text(request_data)
+        elif operation == "speech-duration":
+            result = await self._speech_duration(request_data)
         elif operation in ("transcribe", "force-align"):
             try:
                 if operation == "transcribe":
@@ -7129,6 +7132,26 @@ class LzTtsInferenceSession:
             raise InferenceOperationError(400, f"Invalid text-embed request: {exc.errors()[0]['msg']}") from exc
         data = await asyncio.to_thread(self.text_embedder.embed, request)
         return InferenceResult(kind="json", data=data)
+
+    async def _speech_duration(self, request_data: dict[str, Any]) -> InferenceResult:
+        """How long some texts take to say, from Sparrow's duration predictor (CPU, core data): a
+        usual pace, not one voice's. Nothing is synthesized and no engine is loaded."""
+        try:
+            request = SpeechDurationRequest.model_validate(request_data)
+        except ValidationError as exc:
+            raise InferenceOperationError(400, f"Invalid speech-duration request: {exc.errors()[0]['msg']}") from exc
+
+        def predict() -> list[float]:
+            from src.duration_alignment import shared_duration_budget
+
+            predictor = shared_duration_budget(_server_config.voxcpm.duration_budget.model_dump())
+            return predictor.predict_seconds([line.text for line in request.texts], request.language)
+
+        seconds = await asyncio.to_thread(predict)
+        return InferenceResult(
+            kind="json",
+            data={"lines": [{"id": line.id, "seconds": round(s, 3)} for line, s in zip(request.texts, seconds)]},
+        )
 
     @staticmethod
     async def _request_audio(request: TranscribeRequest | ForceAlignRequest) -> np.ndarray:
@@ -7542,6 +7565,7 @@ class SyncTaskInput(BaseModel):
         "detect-face",
         "detect-language",
         "text-embed",
+        "speech-duration",
         "transcribe",
         "force-align",
         "generate-music",

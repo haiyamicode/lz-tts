@@ -152,6 +152,7 @@ def test_only_voxcpm_types_run_several_at_once():
         ("tts-synthesis", "tts-fallback", "voice-design"): 8,
         ("generate-music", "videogen", "videogen-chain-decode", "lipsync", "imagegen", "separate-audio"): 1,
         **{(t,): 1 for t in ("voice-enhance", "voice-change", "nudity-detect", "face-detect", "language-detect", "text-embed",
+                             "speech-duration",
                              "transcribe", "force-align", "diarize")},
     }
     # Only served types, and no empty groups.
