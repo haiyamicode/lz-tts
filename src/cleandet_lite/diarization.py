@@ -84,6 +84,8 @@ class DiarizationConfig:
     min_turn_sec: float = 0.2
     # --- clean flag / samples ---
     clean_other_threshold: float = 0.15  # another speaker this likely in a frame makes it unclean
+    # A moment of a turn is clean, or it isn't: one voice, and no other speaker as likely as this.
+    clean_part_threshold: float = 0.5
     sample_min_sec: float = 4.0
     sample_max_sec: float = 15.0
     max_samples: int = 5
@@ -493,6 +495,11 @@ class Diarizer:
                 **({"name": names[cluster]} if cluster in names else {}),
                 "seconds": round(sum(t["end"] - t["start"] for t in own), 3),
                 "samples": self._samples(audio, own, centroids[cluster] if len(centroids) else None, config),
+                "clean": [
+                    {"start": round(start, 3), "end": round(end, 3)}
+                    for start, end, _ in sorted(p for t in own for p in t["clean_parts"])
+                    if end - start >= MIN_CLEAN_PART_SEC
+                ],
             }
             speakers.append(speaker)
         public_turns = []
@@ -539,32 +546,8 @@ class Diarizer:
         """The cleanest single-speaker stretches of a speaker, best first, within the sample bounds."""
         if config.max_samples <= 0:
             return []
-        candidates: list[tuple[float, float, float]] = []
-        clean = sorted((t for t in turns if t["clean"]), key=lambda t: t["start"])
-        # Join clean turns of this speaker separated by a short pause into one stretch.
-        stretches: list[list[float]] = []
-        for turn in clean:
-            if stretches and turn["start"] - stretches[-1][1] <= 0.6 and turn["start"] >= stretches[-1][1] - 1e-6:
-                stretches[-1][1] = turn["end"]
-                stretches[-1][2] = min(stretches[-1][2], turn["score"])
-            else:
-                stretches.append([turn["start"], turn["end"], turn["score"]])
-        trim = config.sample_edge_trim_sec
-        for start, end, score in stretches:
-            start, end = start + trim, end - trim
-            length = end - start
-            if length < config.sample_min_sec:
-                continue
-            if length <= config.sample_max_sec:
-                candidates.append((start, end, score))
-                continue
-            # A long stretch gives several non-overlapping samples of the longest allowed length.
-            pieces = int(length // config.sample_max_sec)
-            for k in range(pieces):
-                candidates.append((start + k * config.sample_max_sec, start + (k + 1) * config.sample_max_sec, score))
-            rest = end - (start + pieces * config.sample_max_sec)
-            if rest >= config.sample_min_sec:
-                candidates.append((end - rest, end, score))
+        # The clean parts of every turn: somebody's "yeah" over a long turn spoils that moment, not the turn.
+        candidates = self._sample_candidates([p for t in turns for p in t["clean_parts"]], config)
         if not candidates:
             return []
         # Rank: clean score x how typical the stretch sounds of the speaker x a little for length.
@@ -584,6 +567,29 @@ class Diarizer:
             {"start": round(start, 3), "end": round(end, 3), "score": round(value, 3)}
             for value, start, end in ranked[: config.max_samples]
         ]
+
+
+    @staticmethod
+    def _sample_candidates(parts, config) -> list[tuple[float, float, float]]:
+        """The (start, end, score) parts cut into samples within the bounds."""
+        candidates: list[tuple[float, float, float]] = []
+        trim = config.sample_edge_trim_sec
+        for start, end, score in sorted(parts):
+            start, end = start + trim, end - trim
+            length = end - start
+            if length < config.sample_min_sec:
+                continue
+            if length <= config.sample_max_sec:
+                candidates.append((start, end, score))
+                continue
+            # A long stretch gives several non-overlapping samples of the longest allowed length.
+            pieces = int(length // config.sample_max_sec)
+            for k in range(pieces):
+                candidates.append((start + k * config.sample_max_sec, start + (k + 1) * config.sample_max_sec, score))
+            rest = end - (start + pieces * config.sample_max_sec)
+            if rest >= config.sample_min_sec:
+                candidates.append((end - rest, end, score))
+        return candidates
 
 
 # ---------------------------------------------------------------------------
@@ -694,6 +700,15 @@ def _runs(active: np.ndarray) -> list[tuple[int, int]]:
     return [(int(a), int(b)) for a, b in edges.reshape(-1, 2)]
 
 
+#: A shorter clean part is no use to clone from: about two words.
+MIN_CLEAN_PART_SEC = 0.5
+
+
+def _parts(keep: np.ndarray, other: np.ndarray, offset: int, step: float) -> list[tuple[float, float, float]]:
+    """The runs of a turn's frames kept, as (start, end, score): 1 is nobody else heard."""
+    return [((offset + a) * step, (offset + b) * step, float(1.0 - other[a:b].mean())) for a, b in _runs(keep)]
+
+
 def _turns(labels, other, count, num_clusters, step, config) -> list[dict[str, Any]]:
     turns: list[dict[str, Any]] = []
     gap = int(round(config.merge_gap_sec / step))
@@ -719,6 +734,9 @@ def _turns(labels, other, count, num_clusters, step, config) -> list[dict[str, A
                     "clean": bool(not unclean.any() and not overlapped.any()),
                     "overlap": bool(overlapped.sum() * step >= 0.1),
                     "score": float(1.0 - (seg_other.max() if len(seg_other) else 0.0)),
+                    "clean_parts": _parts(
+                        ~overlapped & (seg_other < config.clean_part_threshold), seg_other, a, step
+                    ),
                 }
             )
     return turns

@@ -61,7 +61,7 @@ def _settings() -> dict:
         },
         "temperature": 1.0,
         "cfg_value": 2.0,
-        "reference_cache_size": 8,
+        "reference_cache_sizes": {"official": 8, "saved": 8, "direct": 8},
         "max_reference_seconds": 25.0,
     }
 
