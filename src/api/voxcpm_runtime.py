@@ -9,7 +9,6 @@ import logging
 import os
 import threading
 import time
-from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -17,6 +16,7 @@ from typing import Any
 import numpy as np
 
 from ..nanovllm_voxcpm.models.voxcpm2.server import VoxCPMServerDied
+from .reference_cache import ReferenceAudio, ReferenceLatents
 from .voxcpm_lora import compose_voxcpm_loras
 from .worker_common import ChildWorkerDied
 
@@ -42,7 +42,7 @@ class VoxCPMRuntime:
         self.sample_rate = 16000
         self.output_patch_samples = 2560
         self.ipa_fade_out_ratio = 0.2
-        self._reference_latents: OrderedDict[str, bytes] = OrderedDict()
+        self._reference_latents = ReferenceLatents()
         self._reference_cache_lock = asyncio.Lock()
         self._duration_budget: Any | None = None
         self._duration_budget_init_lock = threading.Lock()
@@ -297,30 +297,26 @@ class VoxCPMRuntime:
         if self.server is None:
             raise RuntimeError("VoxCPM runtime is not started")
 
+        bucket = audio.bucket if isinstance(audio, ReferenceAudio) else "saved"
         cache_key = f"{audio_format}:{hashlib.sha256(audio).hexdigest()}"
         async with self._reference_cache_lock:
-            cached = self._reference_latents.get(cache_key)
+            cached = self._reference_latents.get(bucket, cache_key)
             if cached is not None:
-                self._reference_latents.move_to_end(cache_key)
                 return cached
 
         try:
             latents = await self.server.encode_latents(
-                audio,
+                bytes(audio),
                 audio_format,
                 float(self.settings.get("max_reference_seconds", 25.0)),
             )
         except VoxCPMServerDied as exc:
             raise _as_child_death(exc) from exc
         async with self._reference_cache_lock:
-            cached = self._reference_latents.get(cache_key)
+            cached = self._reference_latents.get(bucket, cache_key)
             if cached is not None:
-                self._reference_latents.move_to_end(cache_key)
                 return cached
-            self._reference_latents[cache_key] = latents
-            cache_size = int(self.settings["reference_cache_size"])
-            while len(self._reference_latents) > cache_size:
-                self._reference_latents.popitem(last=False)
+            self._reference_latents.put(bucket, cache_key, latents, self.settings["reference_cache_sizes"])
             return latents
 
     async def _synthesize_one(

@@ -27,7 +27,7 @@ from collections import OrderedDict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Literal, Optional
+from typing import Annotated, Any, Awaitable, Callable, Literal, Optional
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 import numpy as np
@@ -118,6 +118,7 @@ from .transcribe import (
     decode_transcribe_audio,
     shift_words,
 )
+from .reference_cache import ReferenceAudio, ReferenceBucket, reference_bucket
 from .residency import SWAPPABLE_ENGINES, EngineResidency, ResidencyJob, ResidencySnapshot
 from .face_detection import FaceDetector, FaceDetectRequest, FaceInputError
 from .job_progress import ProgressSink, listening as listening_for_progress
@@ -385,11 +386,16 @@ class VoxCPMConfig(BaseModel):
     duration_budget: VoxCPMDurationBudgetConfig = Field(default_factory=VoxCPMDurationBudgetConfig)
     temperature: float = Field(default=1.0, ge=0)
     cfg_value: float = Field(default=2.0, ge=0)
-    reference_cache_size: int = Field(default=128, ge=1)
+    # Encoded references kept in memory, by bucket (reference_cache.py): about 160 KB each.
+    reference_cache_sizes: dict[ReferenceBucket, Annotated[int, Field(ge=1)]] = Field(
+        default_factory=lambda: {"official": 384, "saved": 128, "direct": 32}
+    )
     # Downloaded reference_url audio, kept on disk across restarts (LRU by mtime,
-    # shared by every worker process in this checkout).
+    # shared by every worker process in this checkout); each bucket but "saved" in a folder of its own.
     reference_disk_cache_path: str = "cache/voxcpm-references"
-    reference_disk_cache_files: int = Field(default=500, ge=1)
+    reference_disk_cache_files: dict[ReferenceBucket, Annotated[int, Field(ge=1)]] = Field(
+        default_factory=lambda: {"official": 1000, "saved": 500, "direct": 200}
+    )
     max_reference_seconds: float = Field(default=25.0, gt=0)
     supported_languages: list[str] = Field(default_factory=lambda: [
         "ar", "da", "de", "el", "en", "es", "fi", "fil", "fr", "he", "hi",
@@ -4850,7 +4856,7 @@ def _store_cached_voxcpm_reference(path: Path, audio: bytes, max_files: int) -> 
 
     entries: list[tuple[float, Path]] = []
     for entry in path.parent.iterdir():
-        if entry.name.startswith("."):
+        if entry.name.startswith(".") or not entry.is_file():
             continue
         with contextlib.suppress(FileNotFoundError):
             entries.append((entry.stat().st_mtime, entry))
@@ -4861,13 +4867,15 @@ def _store_cached_voxcpm_reference(path: Path, audio: bytes, max_files: int) -> 
 
 async def _load_voxcpm_reference(reference_url: str) -> tuple[bytes, str]:
     settings = _server_config.voxcpm
+    bucket = reference_bucket(reference_url)
+    cache_dir = _resolve_project_path(settings.reference_disk_cache_path)
     cache_file = _voxcpm_reference_cache_file(
-        _resolve_project_path(settings.reference_disk_cache_path),
+        cache_dir if bucket == "saved" else cache_dir / bucket,
         reference_url,
     )
     audio = await asyncio.to_thread(_read_cached_voxcpm_reference, cache_file)
     if audio is not None:
-        return audio, _voxcpm_reference_format(reference_url)
+        return ReferenceAudio(audio, bucket), _voxcpm_reference_format(reference_url)
 
     audio, audio_format = await _fetch_voxcpm_reference(reference_url)
     try:
@@ -4875,11 +4883,11 @@ async def _load_voxcpm_reference(reference_url: str) -> tuple[bytes, str]:
             _store_cached_voxcpm_reference,
             cache_file,
             audio,
-            settings.reference_disk_cache_files,
+            settings.reference_disk_cache_files[bucket],
         )
     except OSError as exc:
         _LOGGER.warning("Could not cache VoxCPM reference url=%s: %s", reference_url, exc)
-    return audio, audio_format
+    return ReferenceAudio(audio, bucket), audio_format
 
 
 async def _download_voxcpm_reference(
