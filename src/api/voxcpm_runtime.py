@@ -245,49 +245,16 @@ class VoxCPMRuntime:
             if self._duration_budget is not None:
                 return self._duration_budget
 
-            from src.duration_alignment import (
-                DpBudgetConfig,
-                DurationAlignmentValidator,
-            )
+            from src.duration_alignment import shared_duration_budget
 
             settings = self.settings["duration_budget"]
-            config_path = settings.get("config_path")
-            configured_device = str(settings["device"])
-            # "auto" means CPU: the DP is a small text encoder, and it is the
-            # only CUDA user in the API process, where a CUDA context costs
-            # ~0.6 GB of host RAM against ~0.1 GB for the model on CPU.
-            duration_device = (
-                "cpu"
-                if configured_device.strip().lower() == "auto"
-                else configured_device
-            )
-            validator = DurationAlignmentValidator(
-                DpBudgetConfig(
-                    checkpoint=Path(settings["checkpoint"]),
-                    config_path=Path(config_path) if config_path else None,
-                    device=duration_device,
-                    language=str(settings["language"]),
-                    length_scale=float(settings["length_scale"]),
-                    token_rate=float(settings["token_rate"]),
-                    min_margin=float(settings["min_margin"]),
-                    max_margin=float(settings["max_margin"]),
-                    min_extra_tokens=int(settings["min_extra_tokens"]),
-                    max_extra_tokens=int(settings["max_extra_tokens"]),
-                    soft_text_token_limit=int(settings["soft_text_token_limit"]),
-                    hard_text_token_limit=int(settings["hard_text_token_limit"]),
-                    include_word_spans=bool(settings.get("include_word_spans", True)),
-                    language_profiles=dict(settings["language_profiles"]),
-                    use_bert=bool(settings["use_bert"]),
-                    enable_alignment_validation=False,
-                )
-            )
-            validator.load()
+            validator = shared_duration_budget(settings)
             self._duration_budget = validator
             _LOGGER.info(
                 "VoxCPM DP budget ready checkpoint=%s device=%s token_rate=%.2f "
                 "max_margin=%.2f max_extra_tokens=%d",
                 settings["checkpoint"],
-                duration_device,
+                validator.device,
                 settings["token_rate"],
                 settings["max_margin"],
                 settings["max_extra_tokens"],

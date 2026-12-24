@@ -9,6 +9,7 @@ import logging
 import math
 import threading
 import unicodedata
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
@@ -25,6 +26,7 @@ _UNSUPPORTED_ESPEAK_VOICE = "Failed to set eSpeak-ng voice"
 _ROUGH_WIDE_CHARS_PER_SECOND = 2.5
 _ROUGH_CHARS_PER_SECOND = 11.0
 _ROUGH_BUDGET_MARGIN = 2.0
+_SECONDS_BATCH = 4
 
 _ALIGNMENT_TRIM_FRAME_MS = 20
 _ALIGNMENT_TRIM_HOP_MS = 10
@@ -248,6 +250,7 @@ class DurationAlignmentValidator:
         self.config = config or DpBudgetConfig()
         self.device = torch.device(self.config.device)
         self._lock = threading.Lock()
+        self._predict_lock = threading.Lock()
         self._model = None
         self._model_config: dict[str, Any] = {}
         self._semantic_tokenizer = None
@@ -447,13 +450,37 @@ class DurationAlignmentValidator:
     def predict(self, text: str, language: str | None = None) -> dict[str, Any]:
         return self.predict_batch([text], [language])[0]
 
-    @torch.no_grad()
+    def predict_seconds(self, texts: list[str], language: str | None) -> list[float]:
+        """How long each text takes to say at a usual pace, in the order given.
+
+        A batch costs the square of its longest text for every text in it, so
+        texts of like length go together, a few at a time; between batches a
+        synthesis waiting for its budget gets its turn.
+        """
+        seconds = [0.0] * len(texts)
+        order = sorted(range(len(texts)), key=lambda index: len(texts[index]))
+        for start in range(0, len(order), _SECONDS_BATCH):
+            batch = order[start : start + _SECONDS_BATCH]
+            budgets = self.predict_batch([texts[i] for i in batch], [language] * len(batch))
+            for index, budget in zip(batch, budgets):
+                seconds[index] = float(budget["seconds"])
+        return seconds
+
     def predict_batch(
         self,
         texts: list[str],
         languages: list[str | None] | None = None,
     ) -> list[dict[str, Any]]:
         self.load()
+        with self._predict_lock:
+            return self._predict_batch(texts, languages)
+
+    @torch.no_grad()
+    def _predict_batch(
+        self,
+        texts: list[str],
+        languages: list[str | None] | None = None,
+    ) -> list[dict[str, Any]]:
         assert self._model is not None
 
         if languages is None:
@@ -1037,3 +1064,45 @@ class DurationAlignmentValidator:
             "speaker_id": self._speaker_id_for_language(language),
             "length_scale": self.config.length_scale,
         }
+
+
+_shared_budget: DurationAlignmentValidator | None = None
+_shared_budget_lock = threading.Lock()
+
+
+def shared_duration_budget(settings: Mapping[str, Any]) -> DurationAlignmentValidator:
+    """The process's one duration predictor, for VoxCPM's budgets and the ``speech-duration`` task.
+
+    ``settings``: the server config's ``voxcpm.duration_budget``, which a process never changes.
+    """
+    global _shared_budget
+    with _shared_budget_lock:
+        if _shared_budget is None:
+            config_path = settings.get("config_path")
+            device = str(settings["device"])
+            # "auto" means CPU: the DP is a small text encoder, and it is the
+            # only CUDA user in the API process, where a CUDA context costs
+            # ~0.6 GB of host RAM against ~0.1 GB for the model on CPU.
+            validator = DurationAlignmentValidator(
+                DpBudgetConfig(
+                    checkpoint=Path(settings["checkpoint"]),
+                    config_path=Path(config_path) if config_path else None,
+                    device="cpu" if device.strip().lower() == "auto" else device,
+                    language=str(settings["language"]),
+                    length_scale=float(settings["length_scale"]),
+                    token_rate=float(settings["token_rate"]),
+                    min_margin=float(settings["min_margin"]),
+                    max_margin=float(settings["max_margin"]),
+                    min_extra_tokens=int(settings["min_extra_tokens"]),
+                    max_extra_tokens=int(settings["max_extra_tokens"]),
+                    soft_text_token_limit=int(settings["soft_text_token_limit"]),
+                    hard_text_token_limit=int(settings["hard_text_token_limit"]),
+                    include_word_spans=bool(settings.get("include_word_spans", True)),
+                    language_profiles=dict(settings["language_profiles"]),
+                    use_bert=bool(settings["use_bert"]),
+                    enable_alignment_validation=False,
+                )
+            )
+            validator.load()
+            _shared_budget = validator
+        return _shared_budget

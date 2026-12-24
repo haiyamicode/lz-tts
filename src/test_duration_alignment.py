@@ -125,3 +125,23 @@ def test_duration_budget_survives_unsupported_espeak_voice() -> None:
     rough = mixed[1]
     assert rough["rough_estimate"]
     assert rough["max_tokens"] >= 2 * rough["estimated_tokens"] > 0
+
+
+def test_predict_seconds_keeps_the_callers_order() -> None:
+    validator = DurationAlignmentValidator(
+        DpBudgetConfig(
+            checkpoint=Path("data/lzspeech-sparrow/model.ckpt"),
+            config_path=Path("data/lzspeech-sparrow/config.json"),
+            token_rate=6.25,
+            include_word_spans=False,
+        )
+    )
+    long = "La reunión se ha pasado al jueves por la tarde porque el equipo todavía no ha llegado."
+    texts = [long, "Hola.", "Nos vemos mañana.", long, "Sí.", "Gracias a todos por venir."]
+    seconds = validator.predict_seconds(texts, "es-MX")
+
+    assert seconds[0] == pytest.approx(seconds[3], rel=0.01)
+    assert 3 < seconds[0] < 8
+    assert 0 < seconds[4] < seconds[2] < seconds[0]
+    # The same as one at a time, whatever each was batched with
+    assert seconds[5] == pytest.approx(validator.predict(texts[5], "es-MX")["seconds"], rel=0.01)
