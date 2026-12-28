@@ -113,3 +113,11 @@ def test_a_long_recording_goes_in_as_pieces_that_together_are_all_of_it() -> Non
         assert result["text"][piece["charStart"] :].startswith(piece["text"])
     assert result["pieces"][0]["startSample"] == 0
     assert result["pieces"][-1]["endSample"] == seconds * SAMPLE_RATE
+
+
+def test_a_piece_of_silence_heard_as_a_lone_full_stop_adds_nothing():
+    from src.api.transcribe import join_chunks
+
+    text, starts = join_chunks(["your personal brand.", ".", "You have to"], "en")
+    assert text == "your personal brand. You have to"
+    assert [piece for piece, _ in starts] == ["your personal brand.", "", "You have to"]

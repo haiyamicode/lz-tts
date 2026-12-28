@@ -11,6 +11,8 @@ scripts/upload_data.py --model qwen3-asr-0.6b).
 
 from __future__ import annotations
 
+import re
+
 from pathlib import Path
 from typing import Any
 
@@ -172,12 +174,19 @@ def spoken_language(pieces: list[tuple[str | None, str]]) -> str | None:
     return max(lengths, key=lengths.__getitem__) if lengths else None
 
 
+_HAS_WORD = re.compile(r"\w", re.UNICODE)
+
+
 def join_chunks(texts: list[str], code: str | None) -> tuple[str, list[tuple[str, int]]]:
     """The pieces' texts as one, in order, with each piece's trimmed text and where it starts in it."""
     gap = "" if code in _UNSPACED_CODES else " "
     joined = ""
     starts: list[tuple[str, int]] = []
     for text in map(str.strip, texts):
+        # A piece of near silence (the moment left after the last pause) comes back as a lone mark
+        # of punctuation; there are no words in it to keep.
+        if not _HAS_WORD.search(text):
+            text = ""
         if joined and text:
             joined += gap
         starts.append((text, len(joined)))
