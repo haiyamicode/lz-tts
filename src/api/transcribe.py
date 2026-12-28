@@ -114,7 +114,8 @@ class ForceAlignRequest(BaseModel):
 
     audio_url: str | None = None
     audio_base64: str | None = None
-    text: str | None = Field(default=None, min_length=1, max_length=100_000)
+    # Empty only for a stretch (below) handed what is left of a text already all said.
+    text: str | None = Field(default=None, max_length=100_000)
     ssml: str | None = Field(default=None, min_length=1, max_length=100_000)
     # BCP-47 locale or language code; a hint for the aligner, omitted means detected from the text.
     language: str | None = None
@@ -122,11 +123,28 @@ class ForceAlignRequest(BaseModel):
     voice_id: str | None = None
     # Whether ``language`` was the caller's own choice, as on a synthesis request.
     language_override: bool = False
+    # One stretch of a long recording, as for ``transcribe`` (``audio_url`` and ``text`` only): its
+    # words are timed in the whole recording, their characters in ``text``.
+    start_seconds: float | None = Field(default=None, ge=0)
+    end_seconds: float | None = Field(default=None, gt=0)
+    cut_seconds: float = Field(default=20.0, ge=0, le=120)
+    # ``text`` runs on past what this stretch says: the stretch is listened to, to find where in
+    # ``text`` it stops (src/api/text_match.py), and ``charEnd`` says where.
+    partial_text: bool = False
 
     @model_validator(mode="after")
     def _exactly_one_text(self) -> "ForceAlignRequest":
         if (self.text is None) == (self.ssml is None):
             raise ValueError("Provide exactly one of 'text' or 'ssml'")
+        stretch = self.start_seconds is not None or self.end_seconds is not None
+        if stretch and (not self.audio_url or self.text is None):
+            raise ValueError("start_seconds and end_seconds time a stretch of audio_url against text")
+        if self.partial_text and not stretch:
+            raise ValueError("partial_text is for a stretch (start_seconds, end_seconds)")
+        if self.text == "" and not stretch:
+            raise ValueError("'text' is empty")
+        if self.start_seconds is not None and self.end_seconds is not None and self.end_seconds <= self.start_seconds:
+            raise ValueError("end_seconds must be after start_seconds")
         return self
 
 

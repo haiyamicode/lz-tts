@@ -110,6 +110,7 @@ from .dubbing import (
 from .language_id import MAX_SECONDS as LANGUAGE_MAX_SECONDS
 from .language_id import LanguageDetectRequest, LanguageInputError, SpokenLanguageIdentifier
 from .media_stream import RemoteMedia, UndecodableMedia, boundary_cut, decode_window
+from .text_match import text_positions
 from .speech_duration import SpeechDurationRequest
 from .text_embed import TextEmbedder, TextEmbedRequest
 from .transcribe import (
@@ -7292,6 +7293,8 @@ class LzTtsInferenceSession:
             # A request this worker cannot read is the caller's to fix: fail it
             # terminally (400) instead of letting it come back as a retry.
             raise TranscribeInputError(f"Invalid force-align request: {exc}") from exc
+        if request.start_seconds is not None or request.end_seconds is not None:
+            return await self._force_align_stretch(request)
         try:
             text = parse_ssml(request.ssml).text if request.ssml is not None else request.text or ""
         except ValueError as exc:
@@ -7315,6 +7318,81 @@ class LzTtsInferenceSession:
         except ValueError as exc:
             raise TranscribeInputError(str(exc)) from exc
         return InferenceResult(kind="json", data={"text": text, "timestamps": timestamps})
+
+    async def _force_align_stretch(self, request: ForceAlignRequest) -> InferenceResult:
+        """One stretch of a long recording timed against its part of the text, complete by itself.
+
+        The stretch is listened to (Qwen3-ASR, in its minute-long pieces cut at pauses), and what each
+        piece heard is matched to the text (text_match) to find which part of the text it says;
+        each piece's part is timed on its own audio, so the aligner never takes more than a piece at
+        once. With ``partial_text``, the text runs past the stretch and ``charEnd`` says where the
+        stretch stopped in it: the next stretch starts there. Times are the whole recording's,
+        characters ``text``'s.
+        """
+        assert request.audio_url is not None and request.text is not None
+        text = request.text
+        start, _, audio = await _stream_audio(
+            request.audio_url, request.start_seconds or 0.0, request.end_seconds, request.cut_seconds
+        )
+        offset = start or 0.0
+        duration = len(audio) / TRANSCRIBE_SAMPLE_RATE
+        stretch = {"duration": round(duration, 3), "startSeconds": round(offset, 3), "endSeconds": round(offset + duration, 3)}
+        if duration < MIN_TRANSCRIBE_SECONDS or not text.strip():
+            # Nothing to say, or nothing left of the text to say it with.
+            return InferenceResult(
+                kind="json",
+                data={"text": "", "timestamps": [], "charEnd": len(text) if not request.partial_text else 0, **stretch},
+            )
+        if not _server_config.transcribe.enabled:
+            raise InferenceOperationError(503, "a long recording's timings need transcribe on this worker")
+        await _await_engine_ready("transcribe")
+        heard = (
+            await asyncio.to_thread(
+                _ensure_transcribe_worker().call, "transcribe", {"audio": audio, "language": request.language}
+            )
+        ).get("data") or {}
+        pieces = [piece for piece in heard.get("pieces") or [] if piece.get("endSample", 0) > piece.get("startSample", 0)]
+        language = request.language or heard.get("languageCode")
+        heard_text = str(heard.get("text") or "")
+        # Where each piece starts in the text, and where the stretch stops in it.
+        bounds = text_positions(
+            heard_text, text, [piece["charStart"] for piece in pieces[1:]] + [len(heard_text)], language
+        )
+        end_char = bounds[-1] if request.partial_text else len(text)
+        starts = [0, *bounds[:-1]]
+        ends = [*bounds[:-1], end_char]
+        samples = [(piece["startSample"], piece["endSample"]) for piece in pieces] or [(0, len(audio))]
+        if not pieces:
+            starts, ends = [0], [end_char]
+        # The audio between pieces (pauses the cut skipped) belongs to the piece before it.
+        samples = [
+            (0 if index == 0 else first, samples[index + 1][0] if index + 1 < len(samples) else len(audio))
+            for index, (first, _) in enumerate(samples)
+        ]
+        timestamps: list[dict[str, Any]] = []
+        carry_from: int | None = None
+        carry_sample = 0
+        for index, ((first, last), char_start, char_end) in enumerate(zip(samples, starts, ends)):
+            begin_char = char_start if carry_from is None else carry_from
+            begin_sample = first if carry_from is None else carry_sample
+            part = text[begin_char:char_end]
+            if not part.strip():
+                carry_from = None
+                continue
+            try:
+                words = await self._transcript_timestamps(part, audio[begin_sample:last], language)
+            except ValueError:
+                if index + 1 < len(samples):
+                    # A piece that can't be timed on its own goes in with the next one.
+                    carry_from, carry_sample = begin_char, begin_sample
+                    continue
+                raise TranscribeInputError("The text could not be timed against the recording") from None
+            carry_from = None
+            timestamps.extend(shift_words(words, offset + begin_sample / TRANSCRIBE_SAMPLE_RATE, begin_char))
+        return InferenceResult(
+            kind="json",
+            data={"text": text[:end_char], "timestamps": timestamps, "charEnd": end_char, **stretch},
+        )
 
     @staticmethod
     async def _transcript_timestamps(
