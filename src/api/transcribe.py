@@ -23,11 +23,14 @@ from .language_id import LanguageInputError, decode_audio_16k_mono
 SAMPLE_RATE = 16000
 # Longest input decoded for one request.
 MAX_SECONDS = 3600.0
-# Audio is transcribed in pieces of about this long, cut where it is quietest. The model writes at
-# most 512 tokens a piece (max_new_tokens), so a long piece comes back with its end missing; and its
-# attention memory grows with the square of the piece (10 minutes at once: 11.6 GB, in 60 s pieces: 3.5).
+# Audio is transcribed in pieces of about this long, cut where it is quietest: its attention memory
+# grows with the square of the piece (10 minutes at once: 11.6 GB, in 60 s pieces: 3.5).
 CHUNK_SECONDS = 60.0
 CHUNK_BATCH_SIZE = 4
+# The most tokens the model writes for one piece: only a ceiling, never a target. 4096 is what Qwen3-ASR
+# itself allows on its vLLM path, enough for its longest input (20 minutes); a lower one cuts a
+# piece's words off at the end, silently.
+MAX_NEW_TOKENS = 4096
 # Written without spaces between words, so nothing goes between their pieces.
 _UNSPACED_CODES = frozenset({"zh", "yue", "ja", "th"})
 DEFAULT_MODEL_DIR = "data/qwen3-asr-0.6b"
@@ -198,7 +201,7 @@ class QwenTranscriber:
             dtype=self.dtype,
             device_map=self.device,
             max_inference_batch_size=CHUNK_BATCH_SIZE,
-            max_new_tokens=512,
+            max_new_tokens=MAX_NEW_TOKENS,
         )
 
     def transcribe(self, audio: np.ndarray, language: str | None) -> dict[str, Any]:
