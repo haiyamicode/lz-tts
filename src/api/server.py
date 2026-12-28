@@ -107,7 +107,9 @@ from .dubbing import (
     Diarization,
     SeparateAudioRequest,
 )
+from .language_id import MAX_SECONDS as LANGUAGE_MAX_SECONDS
 from .language_id import LanguageDetectRequest, LanguageInputError, SpokenLanguageIdentifier
+from .media_stream import RemoteMedia, UndecodableMedia, boundary_cut, decode_window
 from .speech_duration import SpeechDurationRequest
 from .text_embed import TextEmbedder, TextEmbedRequest
 from .transcribe import (
@@ -4819,6 +4821,41 @@ async def _fetch_voice_sample(reference_url: str, dest: Path) -> Path:
         raise InferenceOperationError(exc.status_code, str(exc)) from exc
 
 
+#: Shorter than this, a stretch has no words to read (the model wants half a second at least).
+MIN_TRANSCRIBE_SECONDS = 0.5
+
+
+async def _stream_audio(
+    url: str, start_seconds: float, end_seconds: float | None, cut_seconds: float = 0.0
+) -> tuple[float | None, float | None, np.ndarray]:
+    """A stretch of a remote recording as 16 kHz mono float32, fetched by range (media_stream).
+
+    With ``cut_seconds``, an inner boundary (a ``start_seconds`` past 0, an ``end_seconds``) moves
+    to the quietest moment of the seconds before it. Returns where the stretch starts and ends
+    (``None``: the recording's end; a start of ``None``: the recording ended before it, no audio).
+    """
+    media = RemoteMedia(url, "audio_url", asyncio.get_running_loop())
+
+    def read() -> tuple[float | None, float | None, np.ndarray]:
+        start: float | None = start_seconds
+        end = end_seconds
+        if cut_seconds > 0:
+            start = boundary_cut(media, start_seconds, cut_seconds) if start_seconds > 0 else 0.0
+            if start is None:
+                return None, None, np.zeros(0, dtype=np.float32)
+            end = boundary_cut(media, end_seconds, cut_seconds) if end_seconds is not None else None
+        return start, end, decode_window(media, start or 0.0, end)
+
+    try:
+        return await asyncio.to_thread(read)
+    except DownloadError as exc:
+        raise InferenceOperationError(exc.status_code, str(exc)) from exc
+    except UndecodableMedia as exc:
+        raise TranscribeInputError(str(exc)) from exc
+    finally:
+        await asyncio.to_thread(media.close)
+
+
 async def _fetch_media_bytes(url: str, url_name: str) -> bytes:
     """An image to look at or audio to read, for the models that take the bytes themselves."""
     try:
@@ -7127,7 +7164,12 @@ class LzTtsInferenceSession:
         if request.audio_base64:
             audio = base64.b64decode(request.audio_base64)
         elif request.audio_url:
-            audio = await _fetch_media_bytes(request.audio_url, "audio_url")
+            # Only the opening it listens to is fetched, however long the recording.
+            _, _, samples = await _stream_audio(request.audio_url, 0.0, float(LANGUAGE_MAX_SECONDS))
+            if not len(samples):
+                raise InferenceOperationError(400, "Language identification input is empty")
+            data = await asyncio.to_thread(self.language_identifier.identify_samples, [samples], request.top_k)
+            return InferenceResult(kind="json", data=data[0])
         else:
             raise InferenceOperationError(400, "Provide 'audio_url' or 'audio_base64'")
         data = await asyncio.to_thread(self.language_identifier.identify, audio, request.top_k)
@@ -7170,8 +7212,9 @@ class LzTtsInferenceSession:
             except ValueError as exc:
                 raise TranscribeInputError("audio_base64 is not valid base64") from exc
         elif request.audio_url:
-            # The decoder reads these bytes, so they are held — but only up to a size.
-            audio_bytes = await _fetch_media_bytes(request.audio_url, "audio_url")
+            # Streamed and decoded as it arrives: the recording is never held as a file.
+            _, _, audio = await _stream_audio(request.audio_url, 0.0, None)
+            return audio
         else:
             raise InferenceOperationError(400, "Provide 'audio_url' or 'audio_base64'")
         return await asyncio.to_thread(decode_transcribe_audio, audio_bytes)
@@ -7186,7 +7229,22 @@ class LzTtsInferenceSession:
         # fetching and decoding the audio, reading it, then timing the words of what it heard.
         if progress is not None:
             progress("preparing", None, None)
-        audio = await self._request_audio(request)
+        offset = 0.0
+        if request.audio_url and (request.start_seconds is not None or request.end_seconds is not None):
+            start, _, audio = await _stream_audio(
+                request.audio_url, request.start_seconds or 0.0, request.end_seconds, request.cut_seconds
+            )
+            offset = start or 0.0
+        else:
+            audio = await self._request_audio(request)
+        duration = len(audio) / TRANSCRIBE_SAMPLE_RATE
+        stretch = {"duration": round(duration, 3), "startSeconds": round(offset, 3), "endSeconds": round(offset + duration, 3)}
+        if duration < MIN_TRANSCRIBE_SECONDS:
+            # A stretch past the recording's end, or one with nothing in it: no words, nothing read.
+            return InferenceResult(
+                kind="json",
+                data={"text": "", "language": None, "languageCode": None, **({"timestamps": []} if request.timestamps else {}), **stretch},
+            )
         await _await_engine_ready("transcribe")
         if progress is not None:
             progress("rendering", None, None)
@@ -7215,11 +7273,11 @@ class LzTtsInferenceSession:
                     await self._transcript_timestamps(
                         piece["text"], audio[piece["startSample"] : piece["endSample"]], language
                     ),
-                    piece["startSample"] / TRANSCRIBE_SAMPLE_RATE,
+                    offset + piece["startSample"] / TRANSCRIBE_SAMPLE_RATE,
                     piece["charStart"],
                 )
             ]
-        return InferenceResult(kind="json", data=data)
+        return InferenceResult(kind="json", data={**data, **stretch})
 
     async def _force_align(self, request_data: dict[str, Any]) -> InferenceResult:
         """Word timings of the caller's text on the audio (CTC aligner only, no ASR).

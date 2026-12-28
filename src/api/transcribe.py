@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field, model_validator
 from .language_id import LanguageInputError, decode_audio_16k_mono
 
 SAMPLE_RATE = 16000
-# Longest input decoded for one request.
+# Longest inline (audio_base64) clip decoded; a URL is streamed, as long as it is.
 MAX_SECONDS = 3600.0
 # Audio is transcribed in pieces of about this long, cut where it is quietest: its attention memory
 # grows with the square of the piece (10 minutes at once: 11.6 GB, in 60 s pieces: 3.5).
@@ -86,6 +86,21 @@ class TranscribeRequest(BaseModel):
     language: str | None = None
     # Word and character timestamps (force-aligned on the decoded audio); on by default.
     timestamps: bool = True
+    # One stretch of a long recording, each its own task (``audio_url`` only): the stretch whose
+    # boundaries are near ``start_seconds`` and ``end_seconds`` (none: the recording's end), each
+    # cut at the quietest moment of the ``cut_seconds`` before it, so the stretches either side of
+    # a boundary, read apart, meet at the same sample. Its words are timed in the whole recording.
+    start_seconds: float | None = Field(default=None, ge=0)
+    end_seconds: float | None = Field(default=None, gt=0)
+    cut_seconds: float = Field(default=20.0, ge=0, le=120)
+
+    @model_validator(mode="after")
+    def _stretch(self) -> "TranscribeRequest":
+        if (self.start_seconds is not None or self.end_seconds is not None) and not self.audio_url:
+            raise ValueError("start_seconds and end_seconds read a stretch of audio_url")
+        if self.start_seconds is not None and self.end_seconds is not None and self.end_seconds <= self.start_seconds:
+            raise ValueError("end_seconds must be after start_seconds")
+        return self
 
 
 class ForceAlignRequest(BaseModel):
