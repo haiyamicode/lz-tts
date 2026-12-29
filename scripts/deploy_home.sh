@@ -13,7 +13,8 @@
 # 3. git pull --ff-only, then the model data each worker serves (scripts/download_data.py with that
 #    pm2 app's LZAI_SERVER_CONFIG / LZAI_MODELS; per-file ETag check, --skip-data skips it).
 # 4. uv sync --frozen for the main venv and, when present, the media runtime venv.
-# 5. Rolling restart (APPS, default lzai-gpu0 then lzai-gpu1): pm2 restart, then wait for the app's
+# 5. Rolling restart (APPS, default lzai-gpu0 then lzai-gpu1): waits until the app's worker holds no
+#    lease in Taskflow (IDLE_TIMEOUT, 1800 s; a restart kills in-flight jobs), pm2 restart, then wait for the app's
 #    /health 200 on its PORT (default 8000) and "Taskflow worker ready" in its new log lines. One that does not come
 #    back stops the script, so the others keep serving the old code (pm2 shows which one).
 # 6. Prints the old and new HEAD, the commits and the package changes.
@@ -29,7 +30,8 @@
 # sees it and carries on from there (data, sync, restarts), removing it once every app is back.
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+# DEPLOY_DIR: the checkout, when deploy_prod.sh runs the script as origin/main has it from a temp file.
+cd "${DEPLOY_DIR:-$(dirname "$0")/..}"
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 APPS=(${APPS:-lzai-gpu0 lzai-gpu1})
 READY_TIMEOUT=${READY_TIMEOUT:-900}
@@ -38,6 +40,8 @@ FORCE_RESTART=0
 REPIN_HOST=${REPIN_HOST:-ubuntu@api.lazybird.app}
 REPIN_DIR=${REPIN_DIR:-deploy/maydeploy}
 REPIN_MANIFESTS=(${REPIN_MANIFESTS:-lzai-priority lzai-flex lzai-tts-backup})
+API_ENV=${API_ENV:-deploy/lzb/lazybird/shared/cli.env}
+IDLE_TIMEOUT=${IDLE_TIMEOUT:-1800}
 for arg in "$@"; do
     case "$arg" in
         --skip-data) SKIP_DATA=1 ;;
@@ -78,6 +82,39 @@ for proc in json.load(sys.stdin):
         for key in ("LZAI_SERVER_CONFIG", "LZAI_SERVER_CONFIG_YAML", "LZAI_MODELS"):
             if isinstance(env.get(key), str) and env[key]:
                 sys.stdout.write(f"{key}={env[key]}\0")' "$1"
+}
+# How many leases Taskflow holds for a worker id right now (pipeline-stats on REPIN_HOST; the admin
+# key is read there and never printed). Empty output when it cannot be read.
+worker_leases() {
+    ssh -o BatchMode=yes "$REPIN_HOST" \
+        "set -a; . \$HOME/$API_ENV; set +a; curl -sf -m 30 -H \"x-admin-key: \$ADMIN_KEY\" https://api.lazybird.app/admin/pipeline-stats" \
+        | python3 -c '
+import json, sys
+for w in json.load(sys.stdin)["workers"]["list"]:
+    if w["id"] == sys.argv[1] and w["status"] in ("online", "draining"):
+        print(len(w["leases"]), " ".join(sorted({l["type"] for l in w["leases"]})))
+        sys.exit(0)
+print(0)' "$1" 2>/dev/null || true
+}
+# Wait until a worker holds no lease, read twice a few seconds apart, so a restart kills no job
+# (media jobs run once: one killed mid-render fails for the customer). IDLE_TIMEOUT=0 skips it.
+wait_idle() {
+    local app=$1 id=$2 started=$(date +%s) first second
+    [ "$IDLE_TIMEOUT" = 0 ] && return 0
+    while :; do
+        first=$(worker_leases "$id")
+        [ -n "$first" ] || fail "could not read $id's leases from $REPIN_HOST (IDLE_TIMEOUT=0 restarts without waiting)"
+        if [ "${first%% *}" = 0 ]; then
+            sleep 3
+            second=$(worker_leases "$id")
+            [ "${second%% *}" = 0 ] && { echo "$id idle"; return 0; }
+            first=$second
+        fi
+        [ $(( $(date +%s) - started )) -ge "$IDLE_TIMEOUT" ] \
+            && fail "$id still busy after ${IDLE_TIMEOUT}s ($first); $app not restarted: rerun to resume"
+        echo "  $id busy: $first leases; waiting"
+        sleep 10
+    done
 }
 venv_packages() { [ -x "$1/bin/python" ] && uv pip freeze --python "$1/bin/python" 2>/dev/null | sort || true; }
 
@@ -163,6 +200,9 @@ for app in "${APPS[@]}"; do
     err_log=$(app_field "$app" err_log)
     out_size=$(stat -c %s "$out_log" 2>/dev/null || echo 0)
     err_size=$(stat -c %s "$err_log" 2>/dev/null || echo 0)
+    worker_id=$(app_field "$app" TASKFLOW_WORKER_ID)
+    worker_id=${worker_id:-lzai-$(hostname)}  # the worker's own default (src/taskflow_worker.py)
+    wait_idle "$app" "$worker_id"
     old_pid=$(app_field "$app" pid)
     pm2 restart "$app" >/dev/null
     started=$(date +%s)

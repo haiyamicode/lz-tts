@@ -3,8 +3,8 @@
 #
 #   scripts/deploy_prod.sh [--skip-data] [--restart]      (arguments go to deploy_home.sh)
 #
-# 1. On PROD_HOME (default `home`: xubuntupc, pm2 lzai-gpu0 and lzai-gpu1) runs scripts/deploy_home.sh
-#    in PROD_HOME_DIR: rolling restart, the image build and push, and the re-pin of every rented
+# 1. On PROD_HOME (default `home`: xubuntupc, pm2 lzai-gpu0 and lzai-gpu1) runs origin/main's
+#    scripts/deploy_home.sh in PROD_HOME_DIR: each worker restarted only once it holds no lease, rolling restart, the image build and push, and the re-pin of every rented
 #    manifest (lzai-priority, lzai-flex, lzai-tts-backup). super is a dev box and is never deployed here.
 # 2. Reads every prod worker back from the API (pipeline-stats on API_HOST; the admin key is read
 #    there and never printed). Each lz-tts worker reports the commit it runs on its heartbeat. Waits
@@ -20,9 +20,12 @@ PROD_HOME=${PROD_HOME:-home}
 PROD_HOME_DIR=${PROD_HOME_DIR:-Projects/lz-tts}
 API_HOST=${API_HOST:-ubuntu@api.lazybird.app}
 API_ENV=${API_ENV:-deploy/lzb/lazybird/shared/cli.env}
+# The key that reaches API_HOST from here: lent to PROD_HOME for the deploy through a throwaway
+# agent (deploy_home.sh reads leases and re-pins over ssh to API_HOST, which home has no key for).
+DEPLOY_SSH_KEY=${DEPLOY_SSH_KEY:-$HOME/.ssh/id_rsa}
 VERIFY_TIMEOUT=${VERIFY_TIMEOUT:-1800}
 VERIFY_INTERVAL=${VERIFY_INTERVAL:-30}
-for tool in ssh python3; do
+for tool in ssh ssh-agent ssh-add python3; do
     command -v "$tool" >/dev/null || { echo "deploy: $tool not on PATH" >&2; exit 1; }
 done
 step() { echo; echo "== $*"; }
@@ -30,7 +33,17 @@ fail() { echo "deploy: FAILED: $*" >&2; exit 1; }
 quote() { printf '%q ' "$@"; }
 
 step "deploy on $PROD_HOME ($PROD_HOME_DIR)"
-ssh -o BatchMode=yes "$PROD_HOME" "cd \$HOME/$PROD_HOME_DIR && scripts/deploy_home.sh $(quote "$@")" \
+[ -f "$DEPLOY_SSH_KEY" ] || fail "no $DEPLOY_SSH_KEY (DEPLOY_SSH_KEY: the key that reaches $API_HOST)"
+eval "$(ssh-agent -s)" >/dev/null
+trap 'ssh-agent -k >/dev/null 2>&1 || true' EXIT
+ssh-add -q "$DEPLOY_SSH_KEY" </dev/null || fail "could not add $DEPLOY_SSH_KEY to the deploy's agent"
+ssh -A -o BatchMode=yes "$PROD_HOME" "ssh -o BatchMode=yes $API_HOST true" \
+    || fail "$PROD_HOME cannot reach $API_HOST with the forwarded key"
+# The deploy_home.sh origin/main has, not the checkout's older copy: the commit being deployed
+# decides how it is deployed (idle waits, guards).
+ssh -A -o BatchMode=yes "$PROD_HOME" "set -e; cd \$HOME/$PROD_HOME_DIR; git fetch -q origin main; \
+    tmp=\$(mktemp); trap 'rm -f \$tmp' EXIT; git show origin/main:scripts/deploy_home.sh > \$tmp; \
+    DEPLOY_DIR=\$PWD REPIN_HOST=$API_HOST API_ENV=$API_ENV bash \$tmp $(quote "$@")" \
     || fail "deploy_home.sh on $PROD_HOME failed (its output above says which step and how to resume)"
 NEW=$(ssh -o BatchMode=yes "$PROD_HOME" "git -C \$HOME/$PROD_HOME_DIR rev-parse HEAD")
 MAIN=$(ssh -o BatchMode=yes "$PROD_HOME" "git -C \$HOME/$PROD_HOME_DIR rev-parse origin/main")
