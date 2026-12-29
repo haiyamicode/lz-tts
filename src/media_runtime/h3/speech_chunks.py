@@ -38,6 +38,20 @@ PIN_GAP_SECONDS = (2.5, 5.0)
 SILENCE_BELOW_SPEECH_DB = 35.0
 #: Each pin's cost on top of its loudness, so the spacing gets no extra pins.
 PIN_COST_DB = 1.0
+#: An inner pause pin goes only on a frame at most this loud (dB over silence, :func:`frame_loudness`): a
+#: speech pause, never a word, a held note or a shout. Set from T-154's clips: every pause pin of three
+#: speech clips and of speech under noise, music or a second voice sat at 0 dB (true silence in the cleaned
+#: voice); a2ZQbndxtFy31TpaYZhjwP's held note is 30-35 dB, its fading tail 10-20 dB.
+QUIET_PIN_DB = 6.0
+#: What each frame a step runs past PIN_GAP_SECONDS' longest costs in :func:`pause_pins` (a dropped pin):
+#: more than any loudness a clip can sum, so a pin is dropped only where no quiet frame is in reach, and the
+#: plan keeps every pin it can (the least time past the longest gap), not one long step over the whole clip.
+DROPPED_PIN_COST = 1e6
+#: A pin inside a quiet stretch at least this long (seconds) may sit as close as PAUSE_PIN_NEAREST_SECONDS to
+#: the pin before or after it (pause_pins' stretch/nearest). Not used by lipsync: on a2ZQbndxtFy31TpaYZhjwP a
+#: rest still at 3.54 s, 1.8 s before the end still, held the mouth shut through the shout between them.
+QUIET_STRETCH_SECONDS = 0.5
+PAUSE_PIN_NEAREST_SECONDS = 1.0
 HOP_SECONDS = 0.01
 #: Gaps between timed items shorter than this are not treated as pauses.
 MIN_PAUSE_SECONDS = 0.08
@@ -375,17 +389,87 @@ def quiet_cuts(loudness, *, shortest: int, longest: int, preferred=()) -> list[i
     return best[1:-1]
 
 
-def pause_pins(loudness, *, shortest: int, longest: int) -> list[int]:
-    """Frames ``0 = p0 < p1 < ... < pn = last`` (``last`` = the final frame),
-    each ``shortest..longest`` frames after the one before, at the quietest
-    frames: the least summed loudness with ``PIN_COST_DB`` a pin, so no more pins
-    than the spacing needs; inside a silence, the frame nearest its middle."""
+def pause_pins(loudness, *, shortest: int, longest: int, dropped: list[dict[str, Any]] | None = None,
+               stretch: int = 0, nearest: int | None = None) -> list[int]:
+    """Frames ``0 = p0 < p1 < ... < pn = last`` (``last`` = the final frame), each at least ``shortest``
+    frames after the one before and, where a quiet frame allows, at most ``longest``, at the quietest
+    frames: the least summed loudness with ``PIN_COST_DB`` a pin, so no more pins than the spacing needs;
+    inside a silence, the frame nearest its middle.
+
+    An inner pin goes only on a quiet frame (loudness at most ``QUIET_PIN_DB``): the rest still it pins
+    closes the mouth, so a pin on a held note or a shout shuts it on sound (prod job a2ZQbndxtFy31TpaYZhjwP).
+    Where no quiet frame is in reach the pin is dropped and that step runs longer than ``longest`` (the
+    plan with the least time past ``longest``, so the other pins stay). Only then, a pin on a quiet stretch
+    of ``stretch`` frames or more (0: never) may sit ``nearest`` frames from the pin before or after it
+    instead of ``shortest``, so a real rest near the end still gets one. Each step still past ``longest``
+    is appended to ``dropped`` (its frames, the window the pin had and the quietest loudness in it).
+    """
+    import numpy as np
+
     last = len(loudness) - 1
     if last <= 0:
         return [0]
     if last <= longest:
         return [0, last]
-    return _cheapest_steps(_quiet_costs(loudness) + PIN_COST_DB, shortest=min(shortest, last // 2), longest=longest)
+    shortest = min(shortest, last // 2)
+    loud = np.asarray(loudness, dtype=np.float64)
+    cost = _quiet_costs(loud) + PIN_COST_DB
+    quiet = loud <= QUIET_PIN_DB
+    rest = np.zeros(last + 1, dtype=bool)
+    if stretch > 0:
+        frame = 0
+        while frame <= last:
+            if not quiet[frame]:
+                frame += 1
+                continue
+            end = frame
+            while end < last and quiet[end + 1]:
+                end += 1
+            if end - frame + 1 >= stretch:
+                rest[frame:end + 1] = True
+            frame = end + 1
+    pins = _quiet_pins(loud, quiet, cost, np.zeros(last + 1, dtype=bool), shortest, shortest, longest)
+    if stretch > 0 and nearest is not None and nearest < shortest and any(b - a > longest for a, b in zip(pins, pins[1:])):
+        pins = _quiet_pins(loud, quiet, cost, rest, shortest, nearest, longest)
+    if dropped is not None:
+        _report_dropped(loud, pins, shortest, longest, dropped)
+    return pins
+
+
+def _quiet_pins(loud, quiet, cost, rest, shortest: int, nearest: int, longest: int) -> list[int]:
+    """:func:`pause_pins`' search: least (time past ``longest``, cost), inner pins on ``quiet`` frames only,
+    steps of ``shortest`` or more (``nearest`` or more beside a ``rest`` frame)."""
+    import numpy as np
+
+    last = len(loud) - 1
+    best = np.full(last + 1, np.inf)
+    best[0] = 0.0
+    previous = np.zeros(last + 1, dtype=int)
+    for frame in range(nearest, last + 1):
+        if frame < last and not quiet[frame]:
+            continue
+        here = cost[frame] if frame < last else 0.0
+        for before in range(0, frame - nearest + 1):
+            if not np.isfinite(best[before]):
+                continue
+            if frame - before < shortest and not ((rest[frame] and frame < last) or (rest[before] and before > 0)):
+                continue
+            total = best[before] + here + DROPPED_PIN_COST * max(0, frame - before - longest)
+            if total < best[frame]:
+                best[frame], previous[frame] = total, before
+    return _backtrack(previous, last)
+
+
+def _report_dropped(loud, pins, shortest: int, longest: int, dropped: list[dict[str, Any]]) -> None:
+    for before, after in zip(pins, pins[1:]):
+        if after - before > longest:
+            count = math.ceil((after - before) / longest) - 1
+            lo = max(before + shortest, after - longest * count)
+            hi = min(before + longest * count, after - shortest)
+            window = loud[lo:hi + 1] if hi >= lo else loud[before + 1:after]
+            dropped.append({"between": [int(before), int(after)], "window": [int(lo), int(hi)], "pins": count,
+                            "quietest_db": round(float(window.min()), 1) if len(window) else None,
+                            "reason": "no quiet frame in reach"})
 
 
 # ---------------------------------------------------------------------------
