@@ -205,6 +205,9 @@ from .speech_chunks import (
     PIN_GAP_SECONDS,
     frame_loudness,
     load_audio_16k,
+    PAUSE_PIN_NEAREST_SECONDS,
+    QUIET_PIN_DB,
+    QUIET_STRETCH_SECONDS,
     pause_pins,
     quiet_cuts,
     render_prompt,
@@ -451,7 +454,7 @@ def auto_payload(payload: dict[str, Any], *, seconds: float) -> tuple[dict[str, 
 
 def freestyle_plan(samples, *, total_frames: int, fps: float, chunk_cap: int,
                    pinned: list[PinnedSpan] = (), continuous: bool = False, fixed: list[FramePin] = (),
-                   model_fps: float | None = None) -> tuple[list[int], list[int]]:
+                   model_fps: float | None = None, report: dict[str, Any] | None = None) -> tuple[list[int], list[int]]:
     """Freestyle's chunk cuts and pins from the cleaned 16 kHz voice: the cuts at
     the quietest frames (:func:`h3.speech_chunks.quiet_cuts`, chunks of at
     most ``MAX_CHUNK_SECONDS`` of the model's ``model_fps`` frames (default ``fps``)
@@ -462,7 +465,8 @@ def freestyle_plan(samples, *, total_frames: int, fps: float, chunk_cap: int,
     Returns ``(cut_frames, pins)``, the pins sorted and including frame 0 and the
     last frame. ``continuous`` boundaries pin only frame 0, the cuts and the pinned
     spans' ends: no pauses, and the last frame is free. The ``fixed`` pins (a
-    ``timed_images`` job's) are pins too, and a cut with one in reach lands on it."""
+    ``timed_images`` job's) are pins too, and a cut with one in reach lands on it. ``report`` gets each
+    pin's loudness (dB over silence) and the pause pins dropped for want of a quiet frame in reach."""
     loudness = frame_loudness(samples, fps=fps, frames=total_frames)
     shortest, longest = math.ceil(MIN_CHUNK_SECONDS * fps), longest_chunk(fps=model_fps or fps, chunk_cap=chunk_cap)
     last = total_frames - 1
@@ -477,19 +481,33 @@ def freestyle_plan(samples, *, total_frames: int, fps: float, chunk_cap: int,
         cuts.update((span.first, span.last))
         free_start = span.last
     cut_frames = sorted(cut for cut in cuts if 0 < cut < last)
+    def reported(pins: list[int], dropped: list[dict[str, Any]]) -> list[int]:
+        if report is not None:
+            report.update(quiet_pin_db=QUIET_PIN_DB,
+                          pins=[{"frame": int(pin), "loudness_db": round(float(loudness[pin]), 1)} for pin in pins],
+                          dropped_pins=dropped)
+        return pins
+
     if continuous:
         ends = {frame for span in pinned for frame in (span.first, span.last)}
-        return cut_frames, sorted({0, *cut_frames, *ends, *fixed_frames})
+        return cut_frames, reported(sorted({0, *cut_frames, *ends, *fixed_frames}), [])
     bounds = [0, *cut_frames, last]
     inside_pinned = {(span.first, span.last) for span in pinned}
     pins = {0}
+    dropped: list[dict[str, Any]] = []
     for start, end in zip(bounds, bounds[1:]):
         if (start, end) in inside_pinned:
             pins.update((start, end))
             continue
+        chunk_dropped: list[dict[str, Any]] = []
         pins.update(start + pin for pin in pause_pins(loudness[start:end + 1], shortest=int(round(PIN_GAP_SECONDS[0] * fps)),
-                                                      longest=int(round(PIN_GAP_SECONDS[1] * fps))))
-    return cut_frames, sorted({*pins, *fixed_frames})
+                                                      longest=int(round(PIN_GAP_SECONDS[1] * fps)), dropped=chunk_dropped,
+                                                      stretch=int(round(QUIET_STRETCH_SECONDS * fps)),
+                                                      nearest=int(round(PAUSE_PIN_NEAREST_SECONDS * fps))))
+        for item in chunk_dropped:
+            dropped.append({**item, "between": [start + frame for frame in item["between"]],
+                            "window": [start + frame for frame in item["window"]]})
+    return cut_frames, reported(sorted({*pins, *fixed_frames}), dropped)
 
 
 def plan_anchors(pins: list[int], pinned: list[PinnedSpan], *, continuous: bool = False, fixed: list[FramePin] = (),
@@ -957,7 +975,8 @@ def _check(render: Path, audio: Path, chunk: LipsyncChunk, *, flicker: bool, des
 
 
 def _new_plan(payload: dict[str, Any], *, voice_path: Path, audio_path: Path, input_image: Path, pins: PinSettings,
-              pin_images: int, fps: float, seed: int, job_id: str, finish: Any, reference: bool = False) -> dict[str, Any]:
+              pin_images: int, fps: float, seed: int, job_id: str, finish: Any, reference: bool = False,
+              voice_guard: dict[str, Any] | None = None) -> dict[str, Any]:
     """The job's plan: chunks, pins, prompts and per-chunk validators. Its frames run at ``fps``: the
     model's 24, or an interpolated job's ``interpolation_fps``, whose every chunk still renders on the
     model's own clock (:mod:`h3.h3_interpolation`)."""
@@ -989,11 +1008,23 @@ def _new_plan(payload: dict[str, Any], *, voice_path: Path, audio_path: Path, in
     pinned = pinned_spans(custom_instructions, fps=fps, total_frames=total_frames,
                           longest=longest_chunk(fps=H3_FPS, chunk_cap=chunk_cap))
     fixed = frame_pins(pins, fps=fps, total_frames=total_frames, pinned=pinned)
+    pin_report: dict[str, Any] = {}
     cut_frames, pin_frames = freestyle_plan(samples, total_frames=total_frames, fps=fps, chunk_cap=chunk_cap,
-                                            pinned=pinned, continuous=pins.continuous, fixed=fixed, model_fps=H3_FPS)
+                                            pinned=pinned, continuous=pins.continuous, fixed=fixed, model_fps=H3_FPS,
+                                            report=pin_report)
     anchors = plan_anchors(pin_frames, pinned, continuous=pins.continuous, fixed=fixed,
                            images=pins.images or (INPUT_IMAGE,), order=pins.order, seed=seed)
     chunks = plan_chunks(total_frames, max_frames=chunk_cap, anchors=anchors, cut_frames=cut_frames)
+    # Each pin's loudness with its anchor's label, and the pause pins dropped: the run report shows where
+    # rest stills went and why one did not.
+    labels = {anchor.frame: anchor.label for anchor in anchors}
+    pin_item = {
+        "quiet_pin_db": pin_report.get("quiet_pin_db"),
+        "pins": [{**pin, "seconds": round(pin["frame"] / fps, 3), "label": labels.get(pin["frame"])}
+                 for pin in pin_report.get("pins", [])],
+        "dropped_pins": [{**item, "seconds": [round(frame / fps, 3) for frame in item["between"]]}
+                         for item in pin_report.get("dropped_pins", [])],
+    }
     pinned_chunks = sorted(chunk.index for chunk in chunks
                            if any((chunk.start_frame, chunk.last_frame) == (span.first, span.last) for span in pinned))
     chunk_texts = [
@@ -1023,6 +1054,9 @@ def _new_plan(payload: dict[str, Any], *, voice_path: Path, audio_path: Path, in
         output_frames=total_frames,
         pin_mode=pins.mode,
         anchors=[anchor.frame for anchor in anchors],
+        pin_loudness_db=[pin["loudness_db"] for pin in pin_item["pins"]],
+        dropped_pins=pin_item["dropped_pins"],
+        voice_restored_seconds=(voice_guard or {}).get("restored_seconds"),
         source_width=source_width,
         source_height=source_height,
         canvas_width=canvas.width,
@@ -1046,6 +1080,8 @@ def _new_plan(payload: dict[str, Any], *, voice_path: Path, audio_path: Path, in
         "pin_mode": pins.mode,
         "reference": reference,
         "anchors": [[anchor.frame, anchor.label, anchor.image] for anchor in anchors],
+        "pin_report": pin_item,
+        "voice_guard": voice_guard or {},
         "pinned_chunks": pinned_chunks,
         "chunk_texts": chunk_texts,
         "prompts": prompts,
@@ -1266,11 +1302,12 @@ def _prepare(job: dict[str, Any], *, staged: bool = False) -> _Job:
         pins = drop_reframed_pins(pins, images, reference, job_id=job_id)
     # The voice alone - no music, no noise - is what the rest of the job hears.
     began = time.perf_counter()
-    voice_path = clean_voice(audio_path, work_dir / "voice.wav", job_id=job_id)
+    voice_guard: dict[str, Any] = {}
+    voice_path = clean_voice(audio_path, work_dir / "voice.wav", job_id=job_id, report=voice_guard)
     finish("voice_cleanup_seconds", began)
     plan = _new_plan(payload, voice_path=voice_path, audio_path=audio_path, input_image=input_image, pins=pins,
                      pin_images=len(pin_downloads), fps=fps, seed=seed, job_id=job_id, finish=finish,
-                     reference=REFERENCE_IMAGE in images)
+                     reference=REFERENCE_IMAGE in images, voice_guard=voice_guard)
     return _Job(job_id=job_id, scratch_dir=scratch_dir, payload=payload, auto=auto, voice_path=voice_path,
                 images=images, plan=plan, stage_timings=stage_timings, started=job_started, audio_path=audio_path,
                 stills_item=stills_item, still_files=still_files)
@@ -1482,6 +1519,9 @@ def _assemble(job: _Job, chunk_paths: list[tuple[Path, int]], chunk_metrics: lis
         # the result's still<k> files.
         **(job.stills_item or {}),
         "anchors": len(job.anchors),
+        # Where the pins went (loudness, dB over silence) and the pause pins dropped; what the cleanup kept.
+        **({"pins": plan["pin_report"]} if plan.get("pin_report") else {}),
+        **({"voice_guard": plan["voice_guard"]} if plan.get("voice_guard") else {}),
         "pinned_chunks": len(plan["pinned_chunks"]),
         "canvas_width": canvas_width,
         "canvas_height": canvas_height,
@@ -1627,6 +1667,8 @@ def _stage_plan(job: dict[str, Any]) -> dict[str, Any]:
         "transcript_source": plan["transcript"]["source"],
         "language": plan["transcript"]["language"],
         "transcript": plan["transcript"]["text"],
+        **({"pins": plan["pin_report"]} if plan.get("pin_report") else {}),
+        **({"voice_guard": plan["voice_guard"]} if plan.get("voice_guard") else {}),
     }
     seconds = round(time.perf_counter() - ctx.started, 3)
     log_event("lipsync_stage_planned", job_id=ctx.job_id, chunks=len(ctx.chunks), wall_seconds=seconds)
