@@ -30,7 +30,9 @@ for tool in ssh ssh-agent ssh-add python3; do
 done
 step() { echo; echo "== $*"; }
 fail() { echo "deploy: FAILED: $*" >&2; exit 1; }
-quote() { printf '%q ' "$@"; }
+# Each argument shell-quoted for the remote command line; nothing at all for no arguments
+# (printf '%q' with none prints '', which deploy_home.sh would take as an argument).
+quote() { [ $# = 0 ] || printf '%q ' "$@"; }
 
 step "deploy on $PROD_HOME ($PROD_HOME_DIR)"
 [ -f "$DEPLOY_SSH_KEY" ] || fail "no $DEPLOY_SSH_KEY (DEPLOY_SSH_KEY: the key that reaches $API_HOST)"
