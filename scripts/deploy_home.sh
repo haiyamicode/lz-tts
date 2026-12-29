@@ -16,6 +16,11 @@
 # 6. Prints the old and new HEAD, the commits and the package changes.
 # 7. Builds and pushes the worker image of the deployed commit as lzai:<sha> and lzai:latest
 #    (scripts/build_image.sh), so rented workers pull what the home workers run.
+# 8. Re-pins every rented maydeploy manifest (REPIN_MANIFESTS on REPIN_HOST: lzai-priority, lzai-flex,
+#    lzai-tts-backup) to lzai:<sha> and applies it: a running deployment rolls surge-first onto the new
+#    image, a paused or zero-count one just stores it. Each manifest is backed up first; a re-pin that
+#    fails stops the script. Prints every manifest's image at the end. (T-154: the always-on
+#    lzai-priority stayed on the old image after a deploy and served a job the fix was meant for.)
 # Nothing new on origin/main: stops after step 1 unless --restart. A run that failed after the pull
 # leaves local/.deploy-pending/ (the HEAD and package lists the workers started from); the next run
 # sees it and carries on from there (data, sync, restarts), removing it once every app is back.
@@ -27,6 +32,9 @@ APPS=(${APPS:-lzai-gpu0 lzai-gpu1})
 READY_TIMEOUT=${READY_TIMEOUT:-900}
 SKIP_DATA=0
 FORCE_RESTART=0
+REPIN_HOST=${REPIN_HOST:-ubuntu@api.lazybird.app}
+REPIN_DIR=${REPIN_DIR:-deploy/maydeploy}
+REPIN_MANIFESTS=(${REPIN_MANIFESTS:-lzai-priority lzai-flex lzai-tts-backup})
 for arg in "$@"; do
     case "$arg" in
         --skip-data) SKIP_DATA=1 ;;
@@ -34,7 +42,7 @@ for arg in "$@"; do
         *) echo "usage: $0 [--skip-data] [--restart]" >&2; exit 2 ;;
     esac
 done
-for tool in git uv pm2 curl python3 docker; do
+for tool in git uv pm2 curl python3 docker ssh; do
     command -v "$tool" >/dev/null || { echo "deploy: $tool not on PATH" >&2; exit 1; }
 done
 
@@ -187,3 +195,31 @@ fi
 # --------------------------------------------------------------------------- 7. image
 step "worker image"
 scripts/build_image.sh "$NEW" || fail "workers deployed, but the image build/push failed: rerun scripts/build_image.sh $NEW"
+
+# --------------------------------------------------------------------------- 8. rented workers
+step "re-pin rented workers to lzai:${NEW:0:7}"
+IMAGE="docker.lazybird.app/lzai:${NEW:0:7}"
+for name in "${REPIN_MANIFESTS[@]}"; do
+    # Exactly one image line, backed up, replaced, applied; the daemon's own output only (no config).
+    ssh -o BatchMode=yes "$REPIN_HOST" bash -s -- "$REPIN_DIR" "$name" "$IMAGE" <<'REMOTE' \
+        || fail "re-pin of $name to $IMAGE failed: home and the other manifests are as printed above; fix it and rerun this step by hand (maydeploy apply -f manifests/$name.yml)"
+set -euo pipefail
+dir=$1 name=$2 image=$3
+cd "$HOME/$dir"
+manifest="manifests/$name.yml"
+[ -f "$manifest" ] || { echo "no $manifest" >&2; exit 1; }
+[ "$(grep -c '^  image: docker.lazybird.app/lzai:' "$manifest")" = 1 ] || { echo "$manifest: not exactly one lzai image line" >&2; exit 1; }
+if grep -qx "  image: $image" "$manifest"; then echo "$name: already $image"; exit 0; fi
+old=$(sed -n 's#^  image: docker.lazybird.app/lzai:##p' "$manifest")
+cp -p "$manifest" "$manifest.bak-$(date -u +%Y%m%d-%H%M%S)-$old"
+sed -i "s#^  image: docker.lazybird.app/lzai:.*#  image: $image#" "$manifest"
+set -a; [ -f .env ] && . ./.env; set +a
+applied=$(maydeploy apply -f "$manifest")
+grep -E '^(stored|rolling|no change)' <<<"$applied" || true
+maydeploy status "$name" >/dev/null
+echo "$name: $old -> ${image##*:}"
+REMOTE
+done
+echo "-- rented manifests:"
+ssh -o BatchMode=yes "$REPIN_HOST" "cd \$HOME/$REPIN_DIR && for n in ${REPIN_MANIFESTS[*]}; do printf '%s: ' \$n; sed -n 's#^  image: ##p' manifests/\$n.yml; done" \
+    || fail "could not read the rented manifests back"
