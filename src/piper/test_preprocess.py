@@ -72,3 +72,21 @@ def test_multilingual_phonemization_of_undetectable_text() -> None:
         _repeated_number_text(), config, neural=False, include_word_spans=True
     )
     assert result["phoneme_ids"]
+
+
+def test_symbol_text_falls_back_to_espeak_word_mapping() -> None:
+    # Production failure payload (tts-fallback, language "sk"): a block of
+    # symbols with a single letter. espeak reads the symbols one way token by
+    # token and another way in the sentence, so the DP alignment cost is high
+    # (3.700); that used to fail the whole job with "high DP alignment cost".
+    text = "◇°○€◇€°○°€○◇◇◇○°€○♧◇e"
+    for code, voice in (("sk", "sk"), ("en", "en-us"), ("pt", "pt-br")):
+        config = {
+            "language": {"code": code},
+            "espeak": {"voice": voice, "primary": voice},
+        }
+        result = phonemize_text_for_infer(
+            text, config, neural=False, include_word_spans=True
+        )
+        assert result["phoneme_ids"]
+        assert result["word_spans"]
