@@ -296,7 +296,8 @@ def _decode_window(media: RemoteMedia, start: float, end: float | None, preroll:
         if not container.streams.audio:
             raise UndecodableMedia("The recording has no audio")
         stream = container.streams.audio[0]
-        if start > 0 and preroll is not None:
+        seeked = start > 0 and preroll is not None
+        if seeked:
             # From a little before it: a seek by bitrate lands near, not on, and the first frame
             # after a seek decodes as silence.
             container.seek(int(max(0.0, start - preroll) * av.time_base), backward=True, any_frame=False)
@@ -330,7 +331,14 @@ def _decode_window(media: RemoteMedia, start: float, end: float | None, preroll:
         return np.zeros(0, dtype=np.float32)
     audio = np.concatenate(parts).astype(np.float32, copy=False) if parts else np.zeros(0, dtype=np.float32)
     if origin > start + 0.05:
-        return None
+        if seeked:
+            return None
+        # Decoded from the beginning, so nothing comes before ``origin``: the recording itself
+        # starts there (an MP3's encoder delay, 0.05 s at 22.05 kHz). Silence stands in for the
+        # gap, so the samples stay at their place on the recording's clock.
+        gap = round((origin - start) * SAMPLE_RATE)
+        audio = np.concatenate([np.zeros(gap, dtype=np.float32), audio])
+        origin = start
     first = max(0, round((start - origin) * SAMPLE_RATE))
     last = len(audio) if end is None else max(first, round((end - origin) * SAMPLE_RATE))
     return audio[first:last]

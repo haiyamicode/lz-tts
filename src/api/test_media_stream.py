@@ -145,3 +145,30 @@ def test_the_quietest_moment_is_the_later_of_equals():
     audio[3 * SAMPLE_RATE : 3 * SAMPLE_RATE + 8000] = 0
     cut = quietest_sample(audio) / SAMPLE_RATE
     assert 3.0 <= cut <= 3.5
+
+
+def test_a_recording_that_starts_late_reads_from_zero(tmp_path):
+    # A 22.05 kHz MP3 starts at 0.050113 s (the encoder delay), just past the 0.05 s a window may
+    # start late by. Reading it from 0 used to fail every way it was tried (AssertionError in
+    # decode_window): a LibriVox audiobook chapter, 64 kbps, could not be transcribed at all.
+    path = tmp_path / "late.mp3"
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=300:duration=20",
+            "-ac", "1", "-ar", "22050", "-b:a", "64k", str(path),
+        ],
+        check=True,
+    )
+    server, _, url = _serve(path, True)
+    try:
+        head, _ = _read(url, lambda media: decode_window(media, 0.0, 5.0))
+        whole, _ = _read(url, lambda media: decode_window(media, 0.0, None))
+        later, _ = _read(url, lambda media: decode_window(media, 10.0, 15.0))
+    finally:
+        server.shutdown()
+    assert len(head) == 5 * SAMPLE_RATE
+    assert abs(len(whole) / SAMPLE_RATE - 20) < 0.1
+    assert len(later) == 5 * SAMPLE_RATE
+    # The time before the recording starts is silence, and the tone is where it is on its clock.
+    assert np.abs(head[: SAMPLE_RATE // 40]).max() < 0.01
+    assert np.abs(head[SAMPLE_RATE // 10 :]).max() > 0.1
