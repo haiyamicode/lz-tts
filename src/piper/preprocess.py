@@ -635,7 +635,12 @@ def _phonemize_espeak_with_mapping_dp(
     cost, anchor_to_full = _align_phoneme_sequences(anchor, full_phonemes)
     average_cost = cost / max(len(anchor), 1)
     if average_cost > 1.8:
-        raise ValueError(f"high DP alignment cost {average_cost:.3f}")
+        # The words and the sentence read too differently to line up (text of
+        # symbols, say, which espeak reads one way alone and another in the
+        # sentence). The speech is still fine: take espeak's own word mapping,
+        # as when nothing anchors, rather than fail the whole job.
+        _LOGGER.warning("high DP alignment cost %.3f; using espeak's word mapping", average_cost)
+        return _phonemize_espeak_with_mapping_raw(text, voice, data_path)
 
     matched_by_token: List[List[int]] = [[] for _ in active_spans]
     for anchor_index, full_index in enumerate(anchor_to_full):
