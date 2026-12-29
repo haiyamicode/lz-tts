@@ -205,9 +205,7 @@ from .speech_chunks import (
     PIN_GAP_SECONDS,
     frame_loudness,
     load_audio_16k,
-    PAUSE_PIN_NEAREST_SECONDS,
     QUIET_PIN_DB,
-    QUIET_STRETCH_SECONDS,
     pause_pins,
     quiet_cuts,
     render_prompt,
@@ -501,9 +499,7 @@ def freestyle_plan(samples, *, total_frames: int, fps: float, chunk_cap: int,
             continue
         chunk_dropped: list[dict[str, Any]] = []
         pins.update(start + pin for pin in pause_pins(loudness[start:end + 1], shortest=int(round(PIN_GAP_SECONDS[0] * fps)),
-                                                      longest=int(round(PIN_GAP_SECONDS[1] * fps)), dropped=chunk_dropped,
-                                                      stretch=int(round(QUIET_STRETCH_SECONDS * fps)),
-                                                      nearest=int(round(PAUSE_PIN_NEAREST_SECONDS * fps))))
+                                                      longest=int(round(PIN_GAP_SECONDS[1] * fps)), dropped=chunk_dropped))
         for item in chunk_dropped:
             dropped.append({**item, "between": [start + frame for frame in item["between"]],
                             "window": [start + frame for frame in item["window"]]})

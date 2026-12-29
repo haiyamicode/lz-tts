@@ -48,9 +48,8 @@ QUIET_PIN_DB = 6.0
 #: plan keeps every pin it can (the least time past the longest gap), not one long step over the whole clip.
 DROPPED_PIN_COST = 1e6
 #: A pin inside a quiet stretch at least this long (seconds) may sit as close as PAUSE_PIN_NEAREST_SECONDS to
-#: the pin before or after it, under PIN_GAP_SECONDS' shortest: a real rest near the end or between two held
-#: notes gets its closed-mouth still (a2ZQbndxtFy31TpaYZhjwP's 3.1-4.0 s rest is 1.3 s from the end, and
-#: without a still the render kept the mouth open in it).
+#: the pin before or after it (pause_pins' stretch/nearest). Not used by lipsync: on a2ZQbndxtFy31TpaYZhjwP a
+#: rest still at 3.54 s, 1.8 s before the end still, held the mouth shut through the shout between them.
 QUIET_STRETCH_SECONDS = 0.5
 PAUSE_PIN_NEAREST_SECONDS = 1.0
 HOP_SECONDS = 0.01
