@@ -77,6 +77,10 @@ RUN chmod +x /usr/local/bin/entrypoint.sh \
 
 ENV PATH="/app/.venv/bin:${PATH}"
 
+# The commit the image was built from, reported on every heartbeat (scripts/build_image.sh sets it).
+ARG LZAI_COMMIT=""
+ENV LZAI_COMMIT=${LZAI_COMMIT}
+
 ENTRYPOINT ["entrypoint.sh"]
 # Mirrors pm2 (local/ecosystem.config.js): .venv/bin/lzai-worker
 CMD ["lzai-worker"]

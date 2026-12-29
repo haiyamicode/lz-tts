@@ -3,6 +3,9 @@
 #
 #   cd ~/Projects/lz-tts && scripts/deploy_home.sh [--skip-data] [--restart]
 #
+# Usually run through scripts/deploy_prod.sh, from any machine: it runs this on xubuntupc (`ssh home`)
+# and then checks every prod worker's commit. Refuses apps whose LZB_API is not prod (DEPLOY_NON_PROD=1).
+#
 # 1. Fetches origin/main; refuses a tree with tracked changes or a non-fast-forward.
 # 2. Downloads data/runtime-wheels from S3 and checks every local `path =` wheel the new commit's
 #    pyproject/uv.lock (main + src/media_runtime) installs: a missing one stops here, before the
@@ -42,6 +45,7 @@ for arg in "$@"; do
         *) echo "usage: $0 [--skip-data] [--restart]" >&2; exit 2 ;;
     esac
 done
+PROD_API=https://api.lazybird.app
 for tool in git uv pm2 curl python3 docker ssh; do
     command -v "$tool" >/dev/null || { echo "deploy: $tool not on PATH" >&2; exit 1; }
 done
@@ -80,6 +84,15 @@ venv_packages() { [ -x "$1/bin/python" ] && uv pip freeze --python "$1/bin/pytho
 # --------------------------------------------------------------------------- 1. what to deploy
 step "fetch origin/main"
 for app in "${APPS[@]}"; do app_field "$app" PORT >/dev/null || fail "pm2 app $app missing"; done
+# Prod workers only: an app whose pm2 env (or else .env) points LZB_API anywhere else is a dev
+# worker, and this script also builds the prod image and re-pins the rented workers (T-154: a
+# deploy run on super, a dev box, left prod on the old code). DEPLOY_NON_PROD=1 to run it anyway.
+for app in "${APPS[@]}"; do
+    api=$(app_field "$app" LZB_API)
+    [ -n "$api" ] || api=$(sed -n 's/^LZB_API=//p' .env 2>/dev/null | tail -1 | tr -d "\"'")
+    [ "${api%/}" = "$PROD_API" ] || [ "${DEPLOY_NON_PROD:-0}" = 1 ] \
+        || fail "$app reports to ${api:-the default local API}, not $PROD_API: not a prod worker (deploy prod with scripts/deploy_prod.sh)"
+done
 [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || fail "not on main"
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { git status --short --untracked-files=no; fail "tracked changes in the tree"; }
 git fetch --quiet origin main

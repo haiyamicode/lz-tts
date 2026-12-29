@@ -25,7 +25,7 @@ extends: ../configs/server/base.yml
 EOF
 
 echo "== build $REPO:$TAG ($COMMIT)"
-docker build -q -t "$REPO:$TAG" -t "$REPO:latest" "$CONTEXT"
+docker build -q --build-arg "LZAI_COMMIT=$COMMIT" -t "$REPO:$TAG" -t "$REPO:latest" "$CONTEXT"
 docker push -q "$REPO:$TAG"
 docker push -q "$REPO:latest"
 echo "pushed $REPO:$TAG and $REPO:latest"

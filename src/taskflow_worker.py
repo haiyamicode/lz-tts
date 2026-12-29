@@ -370,6 +370,9 @@ class TaskflowWorker:
     # What the worker says about itself on every heartbeat (Taskflow keeps the latest for fleet
     # dashboards; an older server ignores it): see ``_update_pull_task_types``.
     reported_state: dict[str, Any] = field(default_factory=dict)
+    # The commit this process runs, sent with that state, so a deploy can check every worker took
+    # it (scripts/deploy_prod.sh): see ``running_commit``.
+    commit: str | None = None
     sticky_seconds: float = 300.0
     # Loaded engines used this recently stay sticky even after an empty pull.
     swap_grace_seconds: float = 30.0
@@ -475,6 +478,9 @@ class TaskflowWorker:
             raise ProtocolError("Worker has not joined Taskflow")
         return {"Taskflow-Worker-Session": self.session_id}
 
+    def _heartbeat_state(self) -> dict[str, Any]:
+        return {**self.reported_state, **({"commit": self.commit} if self.commit else {})}
+
     async def heartbeat(self) -> None:
         if not self.session_token:
             raise ProtocolError("Worker has not joined Taskflow")
@@ -485,7 +491,7 @@ class TaskflowWorker:
             headers=self._session_headers(),
             json={
                 "activeLeaseIds": sorted(self.active_lease_ids),
-                **({"state": self.reported_state} if self.reported_state else {}),
+                **({"state": state} if (state := self._heartbeat_state()) else {}),
             },
         )
         body = response.json()
@@ -2057,6 +2063,23 @@ def _start_http_server(inference: LzTtsInferenceSession) -> tuple[Any, asyncio.T
     return server, asyncio.create_task(server.serve())
 
 
+def running_commit(repo: Path | None = None) -> str | None:
+    """The commit this worker runs: ``LZAI_COMMIT`` (baked into the image by
+    scripts/build_image.sh), else the checkout's HEAD (the home pm2 workers). Read once at start,
+    so a tree pulled under a running worker is not reported until the worker restarts on it."""
+    if commit := os.environ.get("LZAI_COMMIT", "").strip():
+        return commit
+    repo = repo or Path(__file__).resolve().parent.parent
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "HEAD"],
+            capture_output=True, text=True, timeout=10, check=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout.strip() or None
+
+
 def pool_metadata() -> dict[str, object]:
     """Join metadata maydeploy sizes the rented fleet from (/admin/pipeline-stats).
 
@@ -2093,6 +2116,8 @@ async def run_worker() -> None:
         swap_probe_seconds=float(os.environ.get("LZAI_SWAP_PROBE_SECONDS", "5")),
     )
     taskflow.pool_metadata = pool_metadata()
+    taskflow.commit = running_commit()
+    _LOGGER.info("Worker runs commit %s", taskflow.commit or "unknown")
     inference = LzTtsInferenceSession()
     taskflow.task_types = served_task_types(inference.config)
     try:
