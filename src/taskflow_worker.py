@@ -506,15 +506,30 @@ class TaskflowWorker:
                 sorted(cancelled),
                 sorted(lost),
             )
-        for lease_id in cancelled:
-            self.dropped_lease_ids[lease_id] = "cancelled"
-        for lease_id in lost:
-            self.dropped_lease_ids.setdefault(lease_id, "lost")
-        for lease_id in (*cancelled, *lost):
+        self._drop_leases(cancelled, "cancelled")
+        self._drop_leases(lost, "lost")
+
+    def _drop_leases(self, lease_ids: list[str], reason: str) -> None:
+        """Stop the work of leases the server took back: their results would be refused."""
+        for lease_id in lease_ids:
+            self.dropped_lease_ids.setdefault(lease_id, reason)
             self.active_lease_ids.discard(lease_id)
             event = self.lease_cancel_events.get(lease_id)
             if event is not None:
                 event.set()
+
+    def drop_session_leases(self, error: ProtocolError) -> None:
+        """Stop everything in flight once the server says the session is over.
+
+        It took the session's leases back when it ended it, so finishing them only keeps
+        the work behind them waiting. Only its own error code counts: a bare 404 can come
+        from a proxy while the API restarts.
+        """
+        if error.code not in _SESSION_GONE_CODES or not self.active_lease_ids:
+            return
+        lost = sorted(self.active_lease_ids)
+        _LOGGER.info("Taskflow session ended; stopping its in-flight leases=%s", lost)
+        self._drop_leases(lost, "session ended")
 
     async def heartbeat_loop(self, connection_lost: asyncio.Event) -> None:
         """Beat every interval, retrying a failed beat at once on a new connection.
@@ -537,6 +552,7 @@ class TaskflowWorker:
                     delay = self._heartbeat_failed(error, last_ok, connection_lost)
                     continue
                 _LOGGER.error("Taskflow ended the worker session: %s", error)
+                self.drop_session_leases(error)
                 connection_lost.set()
                 delay = self.heartbeat_interval
             except Exception as error:
@@ -2003,6 +2019,7 @@ async def _serve_taskflow(
                     reconnect = False
                 else:
                     if error.loses_session:
+                        taskflow.drop_session_leases(error)
                         taskflow.session_id = None
                         taskflow.session_token = None
                     _LOGGER.exception(
