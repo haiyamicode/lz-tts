@@ -3,15 +3,28 @@
 import fs from "node:fs";
 import path from "node:path";
 import { openBrowser } from "./chrome.mjs";
-import { encode, FPS, getFrameFile, InputError, inside, openPage, serve, takeFrame } from "./frames.mjs";
+import {
+  encode,
+  encodeTransparent,
+  FPS,
+  getFrameFile,
+  InputError,
+  inside,
+  openPage,
+  serve,
+  takeFrame,
+} from "./frames.mjs";
 
 const DIR = import.meta.dirname;
 const THREE_DIR = path.join(DIR, "node_modules/three");
 const PAGE_DIR = path.join(DIR, "pages/three");
 
-/** `request.files` maps the names the script knows its files by to where they are on disk. */
+/**
+ * `request.files` maps the names the script knows its files by to where they are on disk. With
+ * `request.transparent`, what the scene leaves empty is see-through, in a WebM.
+ */
 export async function renderThree(request, dir, { way, gpu, signal, report }) {
-  const { width, height, seconds, files = {} } = request;
+  const { width, height, seconds, files = {}, transparent = false } = request;
   const total = Math.max(1, Math.round(seconds * FPS));
   const script = path.join(dir, "scene.js");
   await fs.promises.writeFile(script, request.script);
@@ -44,15 +57,18 @@ export async function renderThree(request, dir, { way, gpu, signal, report }) {
     const urls = Object.fromEntries(
       Object.keys(files).map((name) => [name, `./files/${encodeURIComponent(name)}`]),
     );
-    const page = await openPage(context, { data: { width, height, seconds, fps: FPS, files: urls }, late });
+    const data = { width, height, seconds, fps: FPS, files: urls, transparent };
+    const page = await openPage(context, { data, late });
     await assertDrawn(page);
     for (let frame = 0; frame < total; frame++) {
-      await takeFrame(page, frame / FPS, getFrameFile(frames, frame), { assertDrawn, late });
+      const file = getFrameFile(frames, frame, transparent ? "png" : "jpg");
+      await takeFrame(page, frame / FPS, file, { assertDrawn, late, transparent });
       report("rendering", frame + 1, total);
     }
   } finally {
     await browser.close().catch(() => {});
   }
   signal?.throwIfAborted();
+  if (transparent) return await encodeTransparent(frames, path.join(dir, "video.webm"), signal);
   return await encode(frames, path.join(dir, "video.mp4"), signal);
 }

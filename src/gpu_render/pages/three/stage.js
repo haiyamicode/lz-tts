@@ -2,7 +2,7 @@
 // is given the renderer and answers with the function that draws a moment of it.
 import * as THREE from "three";
 
-const { width, height, seconds, fps, files } = window.job;
+const { width, height, seconds, fps, files, transparent } = window.job;
 const fail = (error) => {
   const said = error instanceof Error ? `${error.name}: ${error.message}` : String(error?.message ?? error);
   window.problems.push(said.slice(0, 1000));
@@ -11,7 +11,8 @@ window.addEventListener("error", (event) => fail(event.error ?? event.message ??
 window.addEventListener("unhandledrejection", (event) => fail(event.reason));
 
 try {
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  if (transparent) document.documentElement.classList.add("transparent");
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: transparent });
   renderer.setPixelRatio(1);
   renderer.setSize(width, height);
   document.body.append(renderer.domElement);

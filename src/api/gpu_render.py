@@ -1,4 +1,5 @@
-"""``gpu-render``: 3D drawn on the graphics card in headless Chrome, as a silent MP4.
+"""``gpu-render``: 3D drawn on the graphics card in headless Chrome, as a silent MP4
+(a WebM for a scene with a see-through background).
 
 ``map`` is a map animation (MapLibre over OpenFreeMap's tiles), ``three`` a three.js scene whose
 script the caller wrote. The drawing is a Node program (``src/gpu_render``), started for one job and
@@ -113,6 +114,8 @@ class ThreeRenderRequest(_Render):
     kind: Literal["three"]
     script: str = Field(min_length=1, max_length=200_000)
     files: list[SceneFile] = Field(default_factory=list, max_length=MAX_FILES)
+    # What the scene leaves empty is see-through, in a VP9 WebM instead of an MP4.
+    transparent: bool = False
 
     @field_validator("files")
     @classmethod

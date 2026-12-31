@@ -40,6 +40,7 @@ def _alive(pid: int) -> bool:
 def test_requests_are_checked():
     assert GpuRenderRequest.model_validate(MAP).request.width == 1280
     assert GpuRenderRequest.model_validate(SCENE).request.kind == "three"
+    assert GpuRenderRequest.model_validate({**SCENE, "transparent": True}).request.transparent
     file = {"name": "a.glb", "url": "https://cdn.example/a.glb"}
     bad = [
         {**MAP, "stops": []},
@@ -47,6 +48,7 @@ def test_requests_are_checked():
         {**MAP, "width": 1281},
         {**SCENE, "kind": "video"},
         {**SCENE, "stops": MAP["stops"]},
+        {**MAP, "transparent": True},
         {**SCENE, "files": [file, file]},
         {**SCENE, "files": [{**file, "name": "../a.glb"}]},
     ]

@@ -7570,13 +7570,14 @@ class LzTtsInferenceSession:
                 left -= files[file.name].stat().st_size
             await _await_engine_ready("gpu_render")
             video = await _gpu_render.render(request, files, scratch, progress, cancelled)
+            content_type = "video/webm" if video.suffix == ".webm" else "video/mp4"
         except BaseException:
             shutil.rmtree(scratch, ignore_errors=True)
             raise
         return InferenceResult(
             kind="audio",
-            content_type="video/mp4",
-            file=ResultFile("video/mp4", path=video),
+            content_type=content_type,
+            file=ResultFile(content_type, path=video),
             data={"width": request.width, "height": request.height},
             scratch=scratch,
         )
