@@ -45,7 +45,7 @@ ssh -A -o BatchMode=yes "$PROD_HOME" "ssh -o BatchMode=yes $API_HOST true" \
 # decides how it is deployed (idle waits, guards).
 ssh -A -o BatchMode=yes "$PROD_HOME" "set -e; cd \$HOME/$PROD_HOME_DIR; git fetch -q origin main; \
     tmp=\$(mktemp); trap 'rm -f \$tmp' EXIT; git show origin/main:scripts/deploy_home.sh > \$tmp; \
-    DEPLOY_DIR=\$PWD REPIN_HOST=$API_HOST API_ENV=$API_ENV bash \$tmp $(quote "$@")" \
+    DEPLOY_DIR=\$PWD REPIN_HOST=$API_HOST API_ENV=$API_ENV IDLE_TIMEOUT=${IDLE_TIMEOUT:-1800} bash \$tmp $(quote "$@")" \
     || fail "deploy_home.sh on $PROD_HOME failed (its output above says which step and how to resume)"
 NEW=$(ssh -o BatchMode=yes "$PROD_HOME" "git -C \$HOME/$PROD_HOME_DIR rev-parse HEAD")
 MAIN=$(ssh -o BatchMode=yes "$PROD_HOME" "git -C \$HOME/$PROD_HOME_DIR rev-parse origin/main")
