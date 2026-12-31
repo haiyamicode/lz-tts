@@ -180,6 +180,13 @@ _TYPE_SWAP_ENGINE = {
 }
 
 
+# Engines whose work is asked for whatever is loaded, as soon as nothing running is in its way. No
+# other worker has gpu-render, so held back for the loaded engines it would wait for as long as
+# image and video work keeps coming, low-priority work included; asked for with the rest, Taskflow's
+# priorities settle the order.
+_NEVER_HELD_BACK = frozenset({"gpu_render"})
+
+
 def on_demand_task_types(
     task_types: tuple[str, ...],
     resident: frozenset[str],
@@ -208,7 +215,7 @@ def on_demand_task_types(
     if waiting_for is not None:
         allowed: set[str] | None = {waiting_for} | pinned
     elif sticky and resident - pinned:
-        allowed = set(resident) | pinned | loadable | exclusive
+        allowed = set(resident) | pinned | loadable | exclusive | _NEVER_HELD_BACK
     else:
         allowed = None
 
@@ -237,7 +244,7 @@ def swap_task_types(
     long-polled, only checked now and then without waiting (``swap_probe_seconds``): a job
     still queued by then is one no worker holding its engine took.
     """
-    kept = resident | pinned | loadable
+    kept = resident | pinned | loadable | _NEVER_HELD_BACK
     return tuple(
         t
         for t in task_types
