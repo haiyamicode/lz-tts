@@ -78,16 +78,21 @@ export async function openPage(context, { data, late }) {
   return page;
 }
 
-/** Draws the moment `time` and keeps it as `file`; `assertDrawn` throws when it is no good. */
-export async function takeFrame(page, time, file, { assertDrawn, late }) {
+/**
+ * Draws the moment `time` and keeps it as `file`; `assertDrawn` throws when it is no good. With
+ * `transparent`, what the page leaves empty is see-through (a PNG).
+ */
+export async function takeFrame(page, time, file, { assertDrawn, late, transparent }) {
   const error = late(`The frame at ${time.toFixed(2)} s took too long to draw`);
   await within(page.evaluate((time) => window.seek(time), time), FRAME_TIMEOUT_MS, error);
   await assertDrawn(page);
-  const shot = page.screenshot({ path: file, type: "jpeg", quality: JPEG_QUALITY, timeout: 0 });
+  const look = transparent ? { type: "png", omitBackground: true } : { type: "jpeg", quality: JPEG_QUALITY };
+  const shot = page.screenshot({ path: file, ...look, timeout: 0 });
   await within(shot, FRAME_TIMEOUT_MS, error);
 }
 
-export const getFrameFile = (dir, frame) => path.join(dir, `${String(frame).padStart(5, "0")}.jpg`);
+export const getFrameFile = (dir, frame, extension = "jpg") =>
+  path.join(dir, `${String(frame).padStart(5, "0")}.${extension}`);
 
 /** The frames in `dir` as an H.264 MP4 without sound. */
 export async function encode(dir, output, signal) {
@@ -100,6 +105,24 @@ export async function encode(dir, output, signal) {
       ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"],
       ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-threads", "8"],
       ["-movflags", "+faststart", output],
+    ].flat(),
+    { signal },
+  );
+  return output;
+}
+
+/** The PNG frames in `dir` as a VP9 WebM without sound that keeps what is see-through. */
+export async function encodeTransparent(dir, output, signal) {
+  await promisify(execFile)(
+    "ffmpeg",
+    [
+      ["-nostdin", "-v", "error", "-y"],
+      ["-framerate", String(FPS), "-i", path.join(dir, "%05d.png")],
+      ["-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuva420p"],
+      ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"],
+      ["-c:v", "libvpx-vp9", "-crf", "22", "-b:v", "0", "-deadline", "good", "-cpu-used", "4"],
+      ["-row-mt", "1", "-tile-columns", "2", "-threads", "8", "-auto-alt-ref", "0"],
+      ["-metadata:s:v:0", "alpha_mode=1", output],
     ].flat(),
     { signal },
   );
