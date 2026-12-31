@@ -8,9 +8,9 @@ the on-demand budget (``load.footprints_gb.gpu_render``) and is stopped if it ta
 The scene's script is not trusted: Chrome runs shut in (``src/gpu_render/chrome.sh``), with no
 network, files, environment or other processes, and its requests are answered from a fixed list.
 
-Whether Chrome can draw on the card depends on the machine (a container in WSL2 has no OpenGL driver
-of NVIDIA's), so it is tried once at startup; until it has, and where it can't, the worker does not take
-the task (``problem``).
+It runs on the home box only: the rented workers are containers in WSL2, which are given NVIDIA's CUDA
+libraries and none of its graphics ones, so their image leaves ``src/gpu_render`` out. Drawing is tried
+once at startup; until it has worked the worker does not take the task (``problem``).
 """
 
 from __future__ import annotations
@@ -63,7 +63,6 @@ class GpuRenderConfig(BaseModel):
     # loaded beside it. The same as its footprint (load.footprints_gb.gpu_render). Measured 2026-12-31 on
     # a 3090 with the rest of the card filled: an ordinary 1080p scene needs ~1 GB, one with eight 4K
     # textures and four 4096 shadow maps ~2.8 GB.
-    # Not enforced where the driver does not say who uses what (WSL2).
     memory_limit_gb: float = Field(default=3.0, gt=0)
 
     def time_limit(self, request: MapRenderRequest | ThreeRenderRequest) -> float:
@@ -166,10 +165,9 @@ class GpuRender:
             return
         self.problem = None
         _LOGGER.info(
-            "gpu-render ready way=%s card=%s sandbox=%s elapsed=%.1fs",
+            "gpu-render ready way=%s card=%s elapsed=%.1fs",
             self.way,
             found.get("card"),
-            found.get("sandbox"),
             time.monotonic() - started,
         )
 

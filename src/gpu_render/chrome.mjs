@@ -14,7 +14,7 @@ const COMMON = [
   "--enable-gpu",
   "--disable-software-rasterizer",
   // Pages reach nothing by themselves: every request is answered by render.mjs. The sandbox has no
-  // network either; these hold where there is no bubblewrap.
+  // network either.
   "--host-resolver-rules=MAP * ~NOTFOUND",
   "--proxy-server=127.0.0.1:9",
   "--proxy-bypass-list=<-loopback>",
@@ -31,16 +31,6 @@ export const WAYS = {
     args: ON_EGL,
     env: { __EGL_VENDOR_LIBRARY_FILENAMES: vendor("10_nvidia.json") ?? NVIDIA_EGL_FILE },
   }),
-  // Windows' driver through Mesa: a container in WSL2, where the card is /dev/dxg.
-  d3d12: () => ({
-    args: ON_EGL,
-    env: {
-      __EGL_VENDOR_LIBRARY_FILENAMES: vendor("50_mesa.json") ?? "",
-      GALLIUM_DRIVER: "d3d12",
-      MESA_D3D12_DEFAULT_ADAPTER_NAME: "NVIDIA",
-      LD_LIBRARY_PATH: "/usr/lib/wsl/lib",
-    },
-  }),
   vulkan: () => ({ args: ["--use-angle=vulkan", "--enable-features=Vulkan"], env: {} }),
 };
 
@@ -53,7 +43,7 @@ export function findChrome() {
 
 /** The device files of the card to draw on: `gpu` is its PCI-order index (or UUID), as in CUDA. */
 function findDevices(gpu) {
-  const shared = ["/dev/nvidiactl", "/dev/nvidia-modeset", "/dev/dxg"];
+  const shared = ["/dev/nvidiactl", "/dev/nvidia-modeset"];
   try {
     const args = ["--query-gpu=pci.bus_id", "--format=csv,noheader", ...(gpu ? ["-i", gpu] : [])];
     const [bus] = execFileSync("nvidia-smi", args, { encoding: "utf8" }).trim().split("\n");
@@ -63,33 +53,34 @@ function findDevices(gpu) {
     const minor = /Device Minor:\s*(\d+)/.exec(card)?.[1];
     if (minor !== undefined) return [`/dev/nvidia${minor}`, ...shared];
   } catch {
-    // WSL2 has no /proc/driver/nvidia: its one device is /dev/dxg.
+    // No /proc/driver/nvidia: the check then says what Chrome could not do.
   }
   return shared;
 }
 
-/** "bwrap" where this machine lets us make namespaces, else "user" (root only), else an error. */
-function findSandbox() {
+/** Throws where bubblewrap cannot make namespaces: Chrome never runs outside it. */
+function checkSandbox() {
   try {
     const probe = ["--unshare-all", "--ro-bind", "/", "/", "--proc", "/proc", "true"];
     execFileSync("bwrap", probe, { stdio: "pipe" });
-    return "bwrap";
   } catch (error) {
-    if (process.getuid() === 0) return "user";
     throw new Error(`No sandbox to run Chrome in: bwrap failed: ${error.stderr || error.message}`);
   }
 }
 
 let machine;
 const describeMachine = (gpu) => {
-  machine ??= { sandbox: findSandbox(), devices: findDevices(gpu), chrome: findChrome() };
+  if (!machine) {
+    checkSandbox();
+    machine = { devices: findDevices(gpu), chrome: findChrome() };
+  }
   return machine;
 };
 
 /** Opens a browser that draws the `way` it is told; closed when `signal` aborts. */
 export async function openBrowser({ way, gpu, signal }) {
   const { args, env } = WAYS[way]();
-  const { sandbox, devices, chrome } = describeMachine(gpu);
+  const { devices, chrome } = describeMachine(gpu);
   signal?.throwIfAborted();
   const browser = await chromium.launch({
     executablePath: path.join(DIR, "chrome.sh"),
@@ -98,7 +89,6 @@ export async function openBrowser({ way, gpu, signal }) {
       PATH: process.env.PATH,
       ...env,
       GPU_RENDER_CHROME: chrome,
-      GPU_RENDER_SANDBOX: sandbox,
       GPU_RENDER_DEVICES: devices.join(" "),
     },
     timeout: 30_000,
@@ -117,7 +107,7 @@ const readCard = (page) =>
     return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : null;
   });
 
-/** Finds the way that draws on the card: `{ way, card, sandbox }`, or what each one said instead. */
+/** Finds the way that draws on the card: `{ way, card }`, or what each one said instead. */
 export async function check(gpu) {
   const said = {};
   for (const way of Object.keys(WAYS)) {
@@ -126,8 +116,8 @@ export async function check(gpu) {
       browser = await openBrowser({ way, gpu });
       const page = await browser.newPage();
       const card = await readCard(page);
-      if (card && /NVIDIA|D3D12/i.test(card) && !/SwiftShader|llvmpipe|Basic Render/i.test(card)) {
-        return { way, card, sandbox: machine.sandbox };
+      if (card && /NVIDIA/i.test(card) && !/SwiftShader|llvmpipe|Basic Render/i.test(card)) {
+        return { way, card };
       }
       said[way] = card ?? "no WebGL";
     } catch (error) {
@@ -142,10 +132,8 @@ export async function check(gpu) {
 /** What a machine that cannot draw has, for its log. */
 async function describe() {
   const script =
-    "id -u; uname -r; ls /dev | grep -E 'nvidia|dxg|dri' | tr '\\n' ' '; echo; " +
-    "ls /usr/lib/wsl/lib /usr/lib/wsl/drivers 2>&1 | tr '\\n' ' ' | cut -c1-600; echo; " +
-    "ldconfig -p | grep -oE 'lib(EGL_nvidia|EGL_mesa|GLX_nvidia|d3d12|d3d12core|dxcore|nvidia-[a-z-]+)[^ ]*' | sort -u | tr '\\n' ' '; echo; " +
-    "find / -xdev -name 'libnvwgf2umx*' -o -xdev -name 'libd3d12*' 2>/dev/null | head -5; mount | grep -iE 'wsl|dxg|nvidia' | cut -c1-160 | head -10";
+    "id -u; uname -r; ls /dev | grep -E 'nvidia|dri' | tr '\\n' ' '; echo; " +
+    "ldconfig -p | grep -oE 'lib(EGL_nvidia|GLX_nvidia|nvidia-[a-z-]+)[^ ]*' | sort -u | tr '\\n' ' '";
   return await new Promise((resolve) =>
     execFile("sh", ["-c", script], { timeout: 20_000 }, (_, out) => resolve(out.trim())),
   );

@@ -40,5 +40,5 @@ Dockerfile
 Makefile
 docker/*
 !docker/entrypoint.sh
-src/gpu_render/node_modules/
-src/gpu_render/.chrome/
+# Runs on the home box only: rented containers have no graphics driver.
+src/gpu_render/
