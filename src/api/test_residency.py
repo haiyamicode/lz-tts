@@ -366,3 +366,31 @@ def test_snapshot_blocks_engines_that_cannot_join_the_running_claims():
     assert not after.blocked and 0.0 <= after.idle_seconds < 5.0
     # voxcpm runs: speech and transcribe fit beside it (and load without a swap); media is exclusive, never blocked.
     assert not tts.blocked and tts.loadable == frozenset({"speech", "transcribe"}) and tts.idle_seconds == 0.0
+
+
+def test_3d_work_gets_its_turn_between_media_jobs():
+    # Only the prod 3090 draws 3D: held back while media is loaded, a 3D job waited behind every
+    # image and video in the queue, low-priority ones included.
+    residency = EngineResidency(
+        budget_gb=20.0, footprints_gb={"aligner": 1.5, "gpu_render": 3.0, "media": None}, load=_noop,
+        unload=_noop, pinned=["aligner"],
+    )
+    types = ("transcribe", "imagegen", "gpu-render")
+
+    def pulled():
+        now = residency.snapshot()
+        asked = on_demand_task_types(
+            types, now.resident, now.waiting_for, True, now.pinned,
+            blocked=now.blocked, loadable=now.loadable, exclusive=now.exclusive,
+        )
+        return asked, swap_task_types(asked, now.resident, now.waiting_for, now.pinned, now.loadable)
+
+    async def scenario():
+        async with residency.hold("media", residency.job(("media",))):
+            running = pulled()
+        return running, pulled()
+
+    running, after = asyncio.run(scenario())
+    assert running == (("imagegen",), ())  # a 3D job would sit behind the running one
+    # The job is over, media still loaded: both are asked for, and the queue's order decides.
+    assert after == (("imagegen", "gpu-render"), ())

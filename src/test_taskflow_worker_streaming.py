@@ -153,7 +153,7 @@ def test_only_voxcpm_types_run_several_at_once():
         ("generate-music", "videogen", "videogen-chain-decode", "lipsync", "imagegen", "separate-audio"): 1,
         **{(t,): 1 for t in ("voice-enhance", "voice-change", "nudity-detect", "face-detect", "language-detect", "text-embed",
                              "speech-duration",
-                             "transcribe", "force-align", "diarize")},
+                             "transcribe", "force-align", "gpu-render", "diarize")},
     }
     # Only served types, and no empty groups.
     assert task_groups(("transcribe", "lipsync"), 8) == (TaskGroup(("lipsync",), 1), TaskGroup(("transcribe",), 1))
