@@ -7566,7 +7566,7 @@ class LzTtsInferenceSession:
                         timeout_seconds=GPU_RENDER_DOWNLOAD_SECONDS,
                     )
                 except DownloadError as exc:
-                    raise InferenceOperationError(exc.status_code, str(exc)) from exc
+                    raise InferenceOperationError(exc.status_code, f"The scene's file {file.name} could not be fetched: {exc}") from exc
                 left -= files[file.name].stat().st_size
             await _await_engine_ready("gpu_render")
             video = await _gpu_render.render(request, files, scratch, progress, cancelled)

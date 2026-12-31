@@ -114,9 +114,14 @@ def test_cancel_and_timeout_leave_nothing_running(tmp_path):
 
     async def timed_out() -> None:
         with pytest.raises(MediaTimedOut):
+            await _render(_renderer(tmp_path, body, timeout_seconds=0.5), tmp_path, MAP)
+
+    async def scene_timed_out() -> None:
+        # The script's fault, so it is not tried again.
+        with pytest.raises(MediaInputError, match="The scene took"):
             await _render(_renderer(tmp_path, body, timeout_seconds=0.5), tmp_path)
 
-    for run in (cancelled, timed_out):
+    for run in (cancelled, timed_out, scene_timed_out):
         asyncio.run(run())
         assert not _alive(int((tmp_path / "pid").read_text()))
         assert not _alive(int((tmp_path / "child").read_text()))

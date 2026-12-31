@@ -36,7 +36,7 @@ export async function renderThree(request, dir, { way, gpu, signal, report }) {
   try {
     const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
     await serve(context, find);
-    const late = (message) => new InputError(message);
+    const late = (message) => new InputError(`The scene failed: ${message}`);
     const assertDrawn = async (page) => {
       const problems = await page.evaluate(() => window.problems);
       if (problems.length) throw new InputError(`The scene failed: ${problems[0]}`);

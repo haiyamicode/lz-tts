@@ -217,6 +217,9 @@ class GpuRender:
                 if watcher.done():
                     watcher.result()
             if not reading.done():
+                if isinstance(request, ThreeRenderRequest):
+                    # The script's own doing: tried again, it would only take as long again.
+                    raise MediaInputError(f"The scene took more than {limit / 60:.0f} minutes to draw. Make it lighter.")
                 raise MediaTimedOut(f"gpu-render took more than {limit:g} s")
             answer = reading.result()
         finally:
