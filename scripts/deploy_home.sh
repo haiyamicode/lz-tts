@@ -12,7 +12,8 @@
 #    tree or a venv is touched.
 # 3. git pull --ff-only, then the model data each worker serves (scripts/download_data.py with that
 #    pm2 app's LZAI_SERVER_CONFIG / LZAI_MODELS; per-file ETag check, --skip-data skips it).
-# 4. uv sync --frozen for the main venv and, when present, the media runtime venv.
+# 4. uv sync --frozen for the main venv and, when present, the media runtime venv; npm ci and Chrome for
+#    src/gpu_render when its package-lock.json changed.
 # 5. Rolling restart (APPS, default lzai-gpu0 then lzai-gpu1): waits until the app's worker holds no
 #    lease in Taskflow (IDLE_TIMEOUT, 1800 s; a restart kills in-flight jobs), pm2 restart, then wait for the app's
 #    /health 200 on its PORT (default 8000) and "Taskflow worker ready" in its new log lines. One that does not come
@@ -50,7 +51,7 @@ for arg in "$@"; do
     esac
 done
 PROD_API=https://api.lazybird.app
-for tool in git uv pm2 curl python3 docker ssh; do
+for tool in git uv pm2 curl python3 docker ssh npm; do
     command -v "$tool" >/dev/null || { echo "deploy: $tool not on PATH" >&2; exit 1; }
 done
 
@@ -189,6 +190,13 @@ step "uv sync --frozen"
 uv sync --frozen || fail "uv sync (workers still run the old code; fix it and rerun to resume)"
 if [ -d src/media_runtime/.venv ]; then
     (cd src/media_runtime && uv sync --frozen) || fail "media runtime uv sync (workers still run the old code; fix it and rerun to resume)"
+fi
+
+# gpu-render's npm packages and Chrome (src/gpu_render), only when they changed: a render may be using them.
+if [ "$(cat src/gpu_render/node_modules/.lock-hash 2>/dev/null)" != "$(sha256sum < src/gpu_render/package-lock.json)" ]; then
+    step "gpu-render packages and Chrome"
+    (cd src/gpu_render && npm ci --no-audit --no-fund && npm run chrome && sha256sum < package-lock.json > node_modules/.lock-hash) \
+        || fail "gpu-render npm install (workers still run the old code; fix it and rerun to resume)"
 fi
 
 # --------------------------------------------------------------------------- 5. rolling restart

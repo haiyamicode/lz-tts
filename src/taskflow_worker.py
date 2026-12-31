@@ -35,6 +35,7 @@ from .api.server import (
     create_app,
     deferred_engines,
     get_health_status,
+    gpu_render_problem,
     residency_snapshot,
     set_status,
 )
@@ -64,6 +65,7 @@ TASK_TYPES = (
     "lipsync",
     "imagegen",
     "separate-audio",
+    "gpu-render",
     "diarize",
 )
 # Media runtime task types: advertised only when the worker's server config ``media`` enables them.
@@ -77,7 +79,7 @@ _MEDIA_TASK_TYPES = {
 }
 # Task types whose work runs long enough that the person waiting needs to see it moving. The rest
 # answer in seconds, where a report would land after the result it was about.
-_REPORTED_TASK_TYPES = frozenset({*_MEDIA_TASK_TYPES, "transcribe", "diarize"})
+_REPORTED_TASK_TYPES = frozenset({*_MEDIA_TASK_TYPES, "transcribe", "diarize", "gpu-render"})
 
 # Task types whose payload carries no operation field: the task type implies
 # exactly one operation. Everything else (tts-synthesis, tts-fallback) reads payload["operation"].
@@ -98,6 +100,7 @@ _TYPE_OPERATIONS = {
     "lipsync": "lipsync",
     "imagegen": "imagegen",
     "separate-audio": "separate-audio",
+    "gpu-render": "gpu-render",
     "diarize": "diarize",
 }
 
@@ -110,6 +113,7 @@ _TYPE_ENGINES = {
     "voice-design": ("voxcpm",),
     "voice-change": ("seed_vc",),
     "transcribe": ("transcribe",),
+    "gpu-render": ("gpu_render",),
     **{task_type: ("media",) for task_type in _MEDIA_TASK_TYPES},
 }
 
@@ -171,6 +175,7 @@ _TYPE_SWAP_ENGINE = {
     "voice-change": "speech",
     "force-align": "aligner",
     "transcribe": "transcribe",
+    "gpu-render": "gpu_render",
     **{task_type: "media" for task_type in _MEDIA_TASK_TYPES},
 }
 
@@ -247,6 +252,8 @@ def served_task_types(config: Any) -> tuple[str, ...]:
         off.add("transcribe")
     if not config.diarize.enabled:
         off.add("diarize")
+    if not config.gpu_render.enabled:
+        off.add("gpu-render")
     if not config.engines.voxcpm:
         # tts-synthesis is Falcon's (the API sends Sparrow routes as tts-fallback).
         off.update({"voice-design", "tts-synthesis"})
@@ -1745,7 +1752,9 @@ def _update_pull_task_types(taskflow: TaskflowWorker, inference: LzTtsInferenceS
         note = f" (waiting for model sets: {waiting})"
     # Types a job showed this rented machine cannot run (src/machine_fitness): their retries go to
     # another worker.
-    unfit = unfit_task_types()
+    unfit = dict(unfit_task_types())
+    if "gpu-render" in ready and (problem := gpu_render_problem()):
+        unfit["gpu-render"] = problem
     if unfit:
         ready = tuple(t for t in ready if t not in unfit)
         note += f" (this machine cannot run {sorted(unfit)})"
