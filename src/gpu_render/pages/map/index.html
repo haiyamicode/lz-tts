@@ -1,0 +1,21 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<link rel="stylesheet" href="maplibre-gl.css" />
+<style>
+  @font-face { font-family: "DM Sans"; src: url("DMSans.woff2"); font-weight: 100 1000; }
+  html, body { margin: 0; overflow: hidden; }
+  #stage { position: relative; width: 100vw; height: 100vh; overflow: hidden; font-family: "DM Sans", "Liberation Sans", sans-serif; }
+  #map { position: absolute; inset: 0; background: transparent !important; }
+  .pin { position: absolute; left: 0; top: 0; white-space: nowrap; font-weight: 700; opacity: 0; }
+  .pin i { position: absolute; border-radius: 50%; transform: translate(-50%, -50%); }
+  .pin span { position: absolute; transform: translateY(-50%); }
+  #credit { position: absolute; }
+</style>
+</head>
+<body>
+<div id="stage"><div id="map"></div><div id="credit"></div></div>
+<script type="module" src="scene.js"></script>
+</body>
+</html>

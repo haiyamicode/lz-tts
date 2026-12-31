@@ -1,0 +1,15 @@
+{
+  "name": "lzai-gpu-render",
+  "private": true,
+  "type": "module",
+  "description": "The gpu-render engine: map animations and three.js scenes, drawn on the GPU in headless Chrome",
+  "scripts": {
+    "chrome": "browsers install chrome-headless-shell@152.0.7977.30 --path .chrome"
+  },
+  "dependencies": {
+    "@puppeteer/browsers": "3.3.3",
+    "maplibre-gl": "6.23.1",
+    "playwright-core": "1.59.1",
+    "three": "0.188.0"
+  }
+}

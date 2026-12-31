@@ -123,6 +123,8 @@ from .transcribe import (
 )
 from .reference_cache import ReferenceAudio, ReferenceBucket, reference_bucket
 from .residency import SWAPPABLE_ENGINES, EngineResidency, ResidencyJob, ResidencySnapshot
+from .gpu_render import DOWNLOAD_TIMEOUT_SECONDS as GPU_RENDER_DOWNLOAD_SECONDS
+from .gpu_render import MAX_FILE_BYTES, MAX_FILES_BYTES, GpuRender, GpuRenderConfig, GpuRenderRequest
 from .face_detection import FaceDetector, FaceDetectRequest, FaceInputError
 from .job_progress import ProgressSink, listening as listening_for_progress
 from .nudity_detection import NudityDetectRequest, NudityDetector, NudityInputError
@@ -593,11 +595,11 @@ class SSMLConfig(BaseModel):
     voxcpm_ipa_refinement_passes: int = Field(default=1, ge=0)
 
 
-_DEFAULT_FOOTPRINTS_GB = {"speech": 2.5, "aligner": 1.5, "voxcpm": 10.0, "transcribe": 4.0}
+_DEFAULT_FOOTPRINTS_GB = {"speech": 2.5, "aligner": 1.5, "voxcpm": 10.0, "transcribe": 4.0, "gpu_render": 3.0}
 
 
 class LoadConfig(BaseModel):
-    """When the swappable engines (speech, aligner, voxcpm, transcribe, media) load.
+    """When the swappable engines (speech, aligner, voxcpm, transcribe, gpu_render, media) load.
 
     ``all`` (default): every enabled engine loads at startup and stays (a dedicated worker).
     ``on-demand`` (a flex worker on one GPU): they start unloaded and load when a job needs one,
@@ -614,19 +616,20 @@ class LoadConfig(BaseModel):
     # Peak VRAM of each engine, GB, measured on the 3090 with the server config defaults: voxcpm
     # preallocates gpu_memory_utilization x the GPU (0.4 x 24 GB), transcribe 3.9 GB, speech
     # 2.0 loaded (Sparrow 1.0 + Seed-VC 1.1) and aligner 1.2 (CTC 0.7 + semantic classifier 0.6), plus room
-    # to run. An engine left out uses the whole budget less the pinned engines: media (ComfyUI
+    # to run. gpu_render 3.0: Chrome drawing a heavy 1080p scene, its speech neighbours unharmed with the
+    # rest of the card filled (2026-12-31). An engine left out uses the whole budget less the pinned engines: media (ComfyUI
     # keeps models cached in whatever is free, 20.4 GB measured), so it shares the GPU only with
     # pinned engines.
     # A server config value overrides these per engine (the others keep their defaults).
     footprints_gb: dict[str, float] = Field(default_factory=lambda: dict(_DEFAULT_FOOTPRINTS_GB))
     # Engines to load at startup in on-demand mode (the rest load when a job needs them;
     # "speech" brings "aligner" along, as in ``pinned``).
-    preload: list[Literal["speech", "aligner", "voxcpm", "transcribe", "media"]] = Field(default_factory=list)
+    preload: list[Literal["speech", "aligner", "voxcpm", "transcribe", "gpu_render", "media"]] = Field(default_factory=list)
     # On-demand engines that load at startup and are never unloaded: their footprints come off
     # the budget the others share (an engine with no footprint, media, gets what is left).
     # Pinning "speech" pins "aligner" too (synthesis times its words with it); "aligner" pins
     # alone. Disabled engines are ignored. In mode "all" every engine stays loaded anyway.
-    pinned: list[Literal["speech", "aligner", "voxcpm", "transcribe", "media"]] = Field(default_factory=list)
+    pinned: list[Literal["speech", "aligner", "voxcpm", "transcribe", "gpu_render", "media"]] = Field(default_factory=list)
 
     @field_validator("footprints_gb")
     @classmethod
@@ -654,6 +657,7 @@ class ServerConfig(BaseModel):
     transcribe: TranscribeConfig = Field(default_factory=TranscribeConfig)
     nudity: NudityConfig = Field(default_factory=NudityConfig)
     media: MediaConfig = Field(default_factory=MediaConfig)
+    gpu_render: GpuRenderConfig = Field(default_factory=GpuRenderConfig)
     diarize: DiarizeConfig = Field(default_factory=DiarizeConfig)
     load: LoadConfig = Field(default_factory=LoadConfig)
 
@@ -1130,6 +1134,8 @@ _sparrow_worker: EngineClient | None = None
 _sparrow_model_info: dict[str, dict[str, Any]] = {}
 _transcribe_worker: WorkerProcessClient | None = None
 _media_runtime: MediaRuntime | None = None
+_gpu_render: GpuRender | None = None
+_gpu_render_check: asyncio.Task[None] | None = None
 _seed_vc_worker: EngineClient | None = None
 _seed_vc_info: dict[str, Any] = {}
 _voxcpm_runtime: VoxCPMRuntime | None = None
@@ -1155,7 +1161,7 @@ class _EngineLoadState:
 
 _engine_load_states: dict[str, _EngineLoadState] = {
     name: _EngineLoadState(name=name, ready=threading.Event())
-    for name in ("pipertts", "voxcpm", "seed_vc", "aligner", "transcribe", "media")
+    for name in ("pipertts", "voxcpm", "seed_vc", "aligner", "transcribe", "gpu_render", "media")
 }
 
 # On-demand residency groups: Sparrow and Seed-VC load and unload together as "speech"; every
@@ -1377,7 +1383,7 @@ def _engine_pending_sets(engine: str, config: ServerConfig | None = None) -> set
 
 
 def _engine_enabled(
-    engine: Literal["pipertts", "voxcpm", "seed_vc", "aligner", "speech", "transcribe", "media"],
+    engine: Literal["pipertts", "voxcpm", "seed_vc", "aligner", "speech", "transcribe", "gpu_render", "media"],
     config: ServerConfig | None = None,
 ) -> bool:
     cfg = config or _server_config
@@ -1387,6 +1393,8 @@ def _engine_enabled(
         return bool(cfg.engines.pipertts or cfg.engines.seed_vc)
     if engine == "transcribe":
         return bool(cfg.transcribe.enabled)
+    if engine == "gpu_render":
+        return bool(cfg.gpu_render.enabled)
     if engine == "media":
         return bool(cfg.media.features())
     return bool(getattr(cfg.engines, engine))
@@ -1557,6 +1565,7 @@ _OPERATION_CLAIMS: dict[str, tuple[str, ...]] = {
     "lipsync": ("media",),
     "separate-audio": ("media",),
     "voice-change": ("speech",),
+    "gpu-render": ("gpu_render",),
 }
 
 
@@ -1744,6 +1753,18 @@ def _ensure_media_runtime() -> MediaRuntime:
             memory_limit_gb=config.memory_limit_gb,
         )
     return _media_runtime
+
+
+def gpu_render_problem() -> str | None:
+    """Why this machine cannot take gpu-render work (or cannot say yet); None when it can."""
+    return _gpu_render.problem if _gpu_render is not None else "not started"
+
+
+def _start_gpu_render() -> None:
+    """Finds out in the background whether Chrome draws on this machine's card."""
+    global _gpu_render, _gpu_render_check
+    _gpu_render = GpuRender(_server_config.gpu_render)
+    _gpu_render_check = asyncio.get_running_loop().create_task(_gpu_render.check())
 
 
 def _worker_name_to_engines(name: str) -> tuple[str, ...]:
@@ -6009,6 +6030,11 @@ async def _load_media_engine() -> None:
         await runtime.ensure_ready()
 
 
+async def _load_gpu_render_engine() -> None:
+    """Nothing to load: Chrome starts with each job and leaves with it. Being loaded is what keeps its
+    footprint free on the card."""
+
+
 async def _load_seed_vc_engine() -> None:
     global _seed_vc_info
     with _logged_startup_step(
@@ -6035,6 +6061,7 @@ _ENGINE_LOADERS: dict[str, Callable[[], Awaitable[None]]] = {
     "seed_vc": _load_seed_vc_engine,
     "aligner": _load_aligner_engine,
     "transcribe": _load_transcribe_engine,
+    "gpu_render": _load_gpu_render_engine,
     "media": _load_media_engine,
 }
 _engine_reload_tasks: dict[str, asyncio.Task[None]] = {}
@@ -6273,13 +6300,19 @@ async def _start_inference_runtime(config: ServerConfig) -> None:
         else:
             _LOGGER.info("Transcribe backend disabled")
 
-        if _engine_enabled("media"):
+        if _engine_enabled("media") or _engine_enabled("gpu_render"):
             # Once per process, before any job: a reload mid-run would take the files of jobs in flight.
             await asyncio.to_thread(_clear_media_scratch)
+        if _engine_enabled("media"):
             if "media" not in _deferred_engines and _residency is None:
                 startup_tasks.append(asyncio.create_task(_run_engine_loader("media", _load_media_engine)))
         else:
             _LOGGER.info("Media runtime disabled")
+
+        if _engine_enabled("gpu_render"):
+            _start_gpu_render()
+            if _residency is None:
+                startup_tasks.append(asyncio.create_task(_run_engine_loader("gpu_render", _load_gpu_render_engine)))
 
         if _engine_enabled("seed_vc"):
             if "seed_vc" not in _deferred_engines and _residency is None:
@@ -7042,6 +7075,11 @@ class LzTtsInferenceSession:
                 result = await self._separate_audio(request_data, progress, cancelled)
             except MediaInputError as exc:
                 raise InferenceOperationError(exc.status_code, str(exc)) from exc
+        elif operation == "gpu-render":
+            try:
+                result = await self._gpu_render(request_data, progress, cancelled)
+            except MediaInputError as exc:
+                raise InferenceOperationError(exc.status_code, str(exc)) from exc
         elif operation == "diarize":
             result = await self._diarize(request_data, progress)
         elif operation in ("generate-music", "videogen", "videogen-chain-decode", "lipsync", "imagegen"):
@@ -7499,6 +7537,50 @@ class LzTtsInferenceSession:
             scratch=scratch,
         )
 
+    async def _gpu_render(
+        self,
+        request_data: dict[str, Any],
+        progress: ProgressSink | None = None,
+        cancelled: asyncio.Event | None = None,
+    ) -> InferenceResult:
+        """A map animation or a three.js scene drawn on the card, a silent mp4 (src/api/gpu_render.py)."""
+        if _gpu_render is None:
+            raise InferenceOperationError(503, "gpu-render is not enabled on this worker")
+        try:
+            request = GpuRenderRequest.model_validate(request_data).request
+        except ValidationError as exc:
+            raise InferenceOperationError(400, f"Invalid gpu-render request: {exc}") from exc
+        if progress is not None:
+            progress("preparing", None, None)
+        scratch = _media_scratch_dir("gpu-render")
+        try:
+            files: dict[str, Path] = {}
+            left = MAX_FILES_BYTES
+            for file in getattr(request, "files", ()):
+                try:
+                    files[file.name] = await fetch_to_file(
+                        file.url,
+                        scratch / "files" / file.name,
+                        min(MAX_FILE_BYTES, left),
+                        url_name=file.name,
+                        timeout_seconds=GPU_RENDER_DOWNLOAD_SECONDS,
+                    )
+                except DownloadError as exc:
+                    raise InferenceOperationError(exc.status_code, f"The scene's file {file.name} could not be fetched: {exc}") from exc
+                left -= files[file.name].stat().st_size
+            await _await_engine_ready("gpu_render")
+            video = await _gpu_render.render(request, files, scratch, progress, cancelled)
+        except BaseException:
+            shutil.rmtree(scratch, ignore_errors=True)
+            raise
+        return InferenceResult(
+            kind="audio",
+            content_type="video/mp4",
+            file=ResultFile("video/mp4", path=video),
+            data={"width": request.width, "height": request.height},
+            scratch=scratch,
+        )
+
     async def _diarize(
         self, request_data: dict[str, Any], progress: ProgressSink | None = None
     ) -> InferenceResult:
@@ -7718,6 +7800,7 @@ class SyncTaskInput(BaseModel):
         "lipsync",
         "imagegen",
         "separate-audio",
+        "gpu-render",
         "diarize",
     ]
     request: dict[str, Any]

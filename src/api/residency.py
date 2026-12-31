@@ -32,7 +32,7 @@ from dataclasses import dataclass
 
 _LOGGER = logging.getLogger(__name__)
 
-SWAPPABLE_ENGINES = ("speech", "aligner", "voxcpm", "transcribe", "media")
+SWAPPABLE_ENGINES = ("speech", "aligner", "voxcpm", "transcribe", "gpu_render", "media")
 
 
 class ResidencyJob:

@@ -19,6 +19,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && chmod +x /usr/local/bin/ffmpeg /usr/local/bin/ffprobe \
     && rm -rf /tmp/ffmpeg.tar.xz /var/lib/apt/lists/*
 
+# --- gpu-render (src/gpu_render): its npm packages and its Chrome ---
+FROM node:24-bookworm-slim AS gpu-render
+WORKDIR /gpu_render
+# unzip: what the installer opens Chrome's download with
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates unzip \
+    && rm -rf /var/lib/apt/lists/*
+COPY src/gpu_render/package.json src/gpu_render/package-lock.json ./
+RUN npm ci --no-audit --no-fund && npm run chrome
+
 FROM python:3.10.12-slim-bookworm
 
 ENV PYTHONUNBUFFERED=1 \
@@ -43,6 +52,9 @@ ENV PYTHONUNBUFFERED=1 \
 #     image's libicu — no prebuilt-wheel/system-library mismatch
 #   libegl1 + libgles2 — mediapipe's libmediapipe.so links libEGL.so.1/libGLESv2.so.2 even on CPU
 #     (media runtime FaceLandmarker: imagegen rest_frame, lipsync `generate` stills)
+#   gpu-render: bubblewrap shuts Chrome in; libegl-mesa0 + libgl1-mesa-dri hold Mesa's d3d12 driver, the
+#     way to the card in WSL2; the Noto fonts write map labels in every script; the rest is what
+#     Chrome links
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates \
         libegl1 libgles2 \
@@ -53,6 +65,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libicu72 \
         libsndfile1 \
         libgomp1 \
+        bubblewrap libegl-mesa0 libgl1-mesa-dri \
+        fonts-liberation fonts-noto-core fonts-noto-cjk \
+        libnss3 libnspr4 libdbus-1-3 libatk1.0-0 libatk-bridge2.0-0 libexpat1 libxcb1 libxkbcommon0 \
+        libx11-6 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxrandr2 libgbm1 libasound2 \
     && rm -rf /var/lib/apt/lists/*
 
 # uv binary (uvx is a symlink; `uv tool run` shells out to it)
@@ -67,6 +83,9 @@ WORKDIR /app
 # runtime settings come from the deployment platform's env vars.
 COPY pyproject.toml uv.lock .python-version README.md ./
 COPY src/ ./src/
+COPY --from=gpu-render /usr/local/bin/node /usr/local/bin/node
+COPY --from=gpu-render /gpu_render/node_modules ./src/gpu_render/node_modules
+COPY --from=gpu-render /gpu_render/.chrome ./src/gpu_render/.chrome
 COPY scripts/ ./scripts/
 COPY configs/ ./configs/
 COPY local/server.yml ./local/server.yml

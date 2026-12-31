@@ -2256,6 +2256,7 @@ dependencies = [
     { name = "munch" },
     { name = "nano-parakeet" },
     { name = "numpy" },
+    { name = "nvidia-ml-py" },
     { name = "onnxruntime-gpu" },
     { name = "opencv-python-headless" },
     { name = "peft" },
@@ -2264,6 +2265,7 @@ dependencies = [
     { name = "pillow" },
     { name = "piper-phonemize" },
     { name = "praat-parselmouth" },
+    { name = "psutil" },
     { name = "pyarrow" },
     { name = "pycld2" },
     { name = "pydantic" },
@@ -2367,6 +2369,7 @@ requires-dist = [
     { name = "munch", specifier = ">=4.0.0" },
     { name = "nano-parakeet", specifier = ">=0.2.1" },
     { name = "numpy", specifier = "==1.23.5" },
+    { name = "nvidia-ml-py", specifier = ">=13.620.70" },
     { name = "onnxruntime-gpu", specifier = ">=1.23.2" },
     { name = "opencv-python-headless", specifier = ">=4.11.0.86" },
     { name = "peft", specifier = ">=0.19.1" },
@@ -2375,6 +2378,7 @@ requires-dist = [
     { name = "pillow", specifier = ">=12.2.0" },
     { name = "piper-phonemize", path = "data/runtime-wheels/piper_phonemize-1.2.0-cp310-cp310-linux_x86_64.whl" },
     { name = "praat-parselmouth", specifier = ">=0.4.2" },
+    { name = "psutil", specifier = ">=7.2.2" },
     { name = "pyarrow", specifier = ">=23.0.0" },
     { name = "pycld2", specifier = ">=0.42" },
     { name = "pydantic", specifier = ">=2.0.0" },
@@ -2933,6 +2937,15 @@ version = "0.7.1"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/56/79/12978b96bd44274fe38b5dde5cfb660b1d114f70a65ef962bcbbed99b549/nvidia_cusparselt_cu12-0.7.1-py3-none-manylinux2014_x86_64.whl", hash = "sha256:f1bb701d6b930d5a7cea44c19ceb973311500847f81b634d802b7b539dc55623", size = 287193691, upload-time = "2025-02-26T00:15:44.104Z" },
+]
+
+[[package]]
+name = "nvidia-ml-py"
+version = "13.620.70"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/de/cc/d447db1c75fef213d800a872b82249ba0e4c6b2653cc7204c283954a62ee/nvidia_ml_py-13.620.70.tar.gz", hash = "sha256:47bec673ded939be02a019da44d0fbe241af2f257679e7dbe15b569fb1547ffb", size = 57882, upload-time = "2026-12-10T15:23:08.436Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/06/2d/ed933f51fb38d0a4e72e2fa148aafcb5a0158a96f115639f1693f4af782e/nvidia_ml_py-13.620.70-py3-none-any.whl", hash = "sha256:fc0f62c93a180e6b19ab3f95942aca08d6139ed4208968c95863af499605d201", size = 58480, upload-time = "2026-12-10T15:23:07.567Z" },
 ]
 
 [[package]]
