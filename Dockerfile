@@ -22,6 +22,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 # --- gpu-render (src/gpu_render): its npm packages and its Chrome ---
 FROM node:24-bookworm-slim AS gpu-render
 WORKDIR /gpu_render
+# unzip: what the installer opens Chrome's download with
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates unzip \
+    && rm -rf /var/lib/apt/lists/*
 COPY src/gpu_render/package.json src/gpu_render/package-lock.json ./
 RUN npm ci --no-audit --no-fund && npm run chrome
 

@@ -60,10 +60,18 @@ class GpuRenderConfig(BaseModel):
     map_pages: int = Field(default=2, ge=1, le=6)
     timeout_seconds: float = Field(default=1800.0, gt=0)
     # A render that takes more graphics memory than this is stopped: more would come out of the engines
-    # loaded beside it. The same as its footprint (load.footprints_gb.gpu_render). Measured 2026-12-31 on a 3090 with the rest of the card filled: an ordinary
-    # 1080p scene needs ~1 GB, one with eight 4K textures and four 4096 shadow maps ~2.8 GB.
+    # loaded beside it. The same as its footprint (load.footprints_gb.gpu_render). Measured 2026-12-31 on
+    # a 3090 with the rest of the card filled: an ordinary 1080p scene needs ~1 GB, one with eight 4K
+    # textures and four 4096 shadow maps ~2.8 GB.
     # Not enforced where the driver does not say who uses what (WSL2).
     memory_limit_gb: float = Field(default=3.0, gt=0)
+
+    def time_limit(self, request: MapRenderRequest | ThreeRenderRequest) -> float:
+        """A scene is a customer's own code: it gets three minutes and 20 s for each second of video
+        (twice what the heaviest one measured took), so one that never ends does not hold the queue."""
+        if isinstance(request, ThreeRenderRequest):
+            return min(self.timeout_seconds, 180 + 20 * request.seconds)
+        return self.timeout_seconds
 
     def card(self) -> str:
         return self.gpu or os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",")[0].strip()
@@ -192,6 +200,7 @@ class GpuRender:
                 }
             )
         )
+        limit = self.config.time_limit(request)
         process = await self._spawn(str(job))
         self._process = process
         reading = asyncio.ensure_future(self._read(process, progress))
@@ -201,14 +210,14 @@ class GpuRender:
         try:
             await asyncio.wait(
                 [reading, *watching],
-                timeout=self.config.timeout_seconds,
+                timeout=limit,
                 return_when=asyncio.FIRST_COMPLETED,
             )
             for watcher in watching:
                 if watcher.done():
                     watcher.result()
             if not reading.done():
-                raise MediaTimedOut(f"gpu-render took more than {self.config.timeout_seconds:g} s")
+                raise MediaTimedOut(f"gpu-render took more than {limit:g} s")
             answer = reading.result()
         finally:
             for task in (reading, *watching):
