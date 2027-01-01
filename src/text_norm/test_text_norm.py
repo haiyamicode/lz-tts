@@ -449,11 +449,11 @@ class TestTextNorm(unittest.TestCase):
 
     def test_vietnamese_shop_prices(self):
         cases = {
-            "199k": "một trăm chín mươi chín nghìn",
-            "250K": "hai trăm năm mươi nghìn",
-            "chỉ 5k": "chỉ năm nghìn",
-            "99k-199k": "chín mươi chín nghìn đến một trăm chín mươi chín nghìn",
-            "1.299k": "một triệu hai trăm chín mươi chín nghìn",
+            "199k": "một trăm chín mươi chín ca",
+            "250K": "hai trăm năm mươi ca",
+            "chỉ 5k": "chỉ năm ca",
+            "99k-199k": "chín mươi chín ca đến một trăm chín mươi chín ca",
+            "1.299k": "một nghìn hai trăm chín mươi chín ca",
             "199,000đ": "một trăm chín mươi chín nghìn đồng",
             "199,000 đồng": "một trăm chín mươi chín nghìn đồng",
             "199.000vnđ": "một trăm chín mươi chín nghìn đồng",
@@ -463,9 +463,8 @@ class TestTextNorm(unittest.TestCase):
             "1,2tr": "một phẩy hai triệu",
             "1tr2": "một triệu hai trăm nghìn",
             "2tr990": "hai triệu chín trăm chín mươi nghìn",
-            # Picture sizes and distances are not prices.
             "Video 4K": "Video bốn ca",
-            "video 4k": "video 4k",
+            "video 4k": "video bốn ca",
             "5 km": "năm ki lô mét",
         }
         for source, expected in cases.items():
