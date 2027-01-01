@@ -29,6 +29,52 @@ _CLOCK_RE = re.compile(
     re.IGNORECASE,
 )
 
+_LEFT = r"(?<![\w.,/])"
+_RIGHT = r"(?![\w])(?![.,]\d)"
+# Shops group thousands with a dot or a comma (199.000đ, 199,000đ); the đồng has no decimals.
+_GROUPED = r"\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+"
+_DONG_RE = re.compile(rf"{_LEFT}(?P<number>{_GROUPED}|\d+)\s*(?:vnđ|₫|đ){_RIGHT}", re.IGNORECASE)
+_GROUPED_VND_RE = re.compile(rf"{_LEFT}(?P<number>\d{{1,3}}(?:,\d{{3}})+)(?=\s*(?:vnd|đồng){_RIGHT})", re.IGNORECASE)
+# 199k is 199 nghìn. 2K, 4K, 5K and 8K are also picture sizes and races: a price only next to a price word.
+_K = rf"(?:{_GROUPED}|\d+(?:[.,]\d{{1,2}})?)"
+_K_RANGE_RE = re.compile(rf"{_LEFT}(?P<start>{_K})k?\s*[-–]\s*(?P<end>{_K})k{_RIGHT}", re.IGNORECASE)
+_K_RE = re.compile(rf"{_LEFT}(?P<number>{_K})k{_RIGHT}", re.IGNORECASE)
+_PRICE_BEFORE_RE = re.compile(r"(?:giá|chỉ|còn|từ|đến|giảm|tặng|ship|phí|tiền)(?:\s+(?:chỉ|còn|từ|là|có))*\s*$", re.IGNORECASE)
+# 3tr, 1,2tr, 1tr2 (1 200 000), 2tr990 (2 990 000).
+_TR_RE = re.compile(
+    rf"{_LEFT}(?P<number>\d+(?:[.,]\d{{1,2}})?)\s?tr(?:(?P<rest>\d{{1,3}})k?)?{_RIGHT}", re.IGNORECASE
+)
+
+
+def _plain(number: str) -> str:
+    return re.sub(r"[.,]", "", number)
+
+
+def _thousands_words(number: str, context: RuleContext) -> str:
+    if re.fullmatch(_GROUPED, number):
+        return context.spoken_number(f"{_plain(number)}000")
+    return f"{context.spoken_number(number.replace('.', ','))} nghìn"
+
+
+def _k_words(match: re.Match[str], context: RuleContext) -> str:
+    number = match.group("number")
+    if len(number) == 1 and not _PRICE_BEFORE_RE.search(match.string[: match.start()]):
+        return match.group(0)
+    return _thousands_words(number, context)
+
+
+def _k_range_words(match: re.Match[str], context: RuleContext) -> str:
+    return f"{_thousands_words(match.group('start'), context)} đến {_thousands_words(match.group('end'), context)}"
+
+
+def _million_words(match: re.Match[str], context: RuleContext) -> str:
+    number, rest = match.group("number"), match.group("rest")
+    if rest is None:
+        return f"{context.spoken_number(number.replace('.', ','))} triệu"
+    if not number.isdigit():
+        return match.group(0)
+    return context.spoken_number(f"{number}{rest.ljust(3, '0')}000")
+
 
 def _legal_document_words(
     match: re.Match[str],
@@ -65,6 +111,14 @@ def apply(text: Traced, context: RuleContext) -> Traced:
         _LEGAL_DOCUMENT_RE,
         lambda match: _legal_document_words(match, context),
     )
+    text = text.sub(
+        _DONG_RE,
+        lambda match: context.currency_words(_plain(match.group("number")), "VND", "đồng"),
+    )
+    text = text.sub(_GROUPED_VND_RE, lambda match: context.spoken_number(_plain(match.group("number"))))
+    text = text.sub(_K_RANGE_RE, lambda match: _k_range_words(match, context))
+    text = text.sub(_K_RE, lambda match: _k_words(match, context))
+    text = text.sub(_TR_RE, lambda match: _million_words(match, context))
     text = text.sub(_DATE_RE, lambda match: _date_words(match, context))
     text = text.sub(
         _CLOCK_RE,

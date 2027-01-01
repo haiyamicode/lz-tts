@@ -4628,6 +4628,17 @@ def _voxcpm_end_short_line(text: str) -> str:
     return end + ("。" if _CJK_CHAR_RE.match(end[-1]) else ".")
 
 
+# The model garbles "nghìn" after an n: "chín nghìn" came out as "chín không" in about half the takes
+# (199.000đ heard as "199 không đồng"). "ngìn" is the same sound and read right every time.
+_VI_NGHIN_RE = re.compile(r"\b(ng)h(?=i\u0300n\b|\u00ecn\b)", re.IGNORECASE)
+
+
+def _voxcpm_respell(text: str, language: str | None) -> str:
+    if _get_base_language(language or "") != "vi":
+        return text
+    return _VI_NGHIN_RE.sub(r"\1", text)
+
+
 def _prepare_voxcpm_input(
     text: str,
     language: str | None,
@@ -4635,9 +4646,9 @@ def _prepare_voxcpm_input(
 ) -> tuple[str, str]:
     # Numbers were spelled out before chunking (_verbalize_voxcpm_text).
     text = _voxcpm_end_short_line(_voxcpm_speakable_paren_groups(text))
-    if language is not None:
-        return text, language
-    return text, _voxcpm_main_language(text, fallback_language)
+    if language is None:
+        language = _voxcpm_main_language(text, fallback_language)
+    return _voxcpm_respell(text, language), language
 
 
 def _voxcpm_main_language(text: str, fallback_language: str | None = None) -> str:
