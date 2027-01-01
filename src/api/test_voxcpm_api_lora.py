@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import unicodedata
 
 import pytest
 from fastapi import HTTPException
@@ -513,6 +514,19 @@ def test_ipa_text_lora_writes_the_ipa_into_the_text(monkeypatch) -> None:
         "/ˈma\u0303j̃ɐ̃/",
         "/ˈmexiko/",
     ]
+
+
+def test_voxcpm_vietnamese_nghin_is_respelled():
+    from src.api.server import _prepare_voxcpm_input
+
+    price = "Hôm nay chỉ còn một trăm chín mươi chín nghìn đồng, giảm ba mươi phần trăm."
+    for language in ("vi-VN", "vi"):
+        assert _prepare_voxcpm_input(price, language) == (price.replace("nghìn", "ngìn"), language)
+    decomposed = unicodedata.normalize("NFD", "Nghìn lẻ một đêm là một bộ truyện cổ.")
+    assert _prepare_voxcpm_input(decomposed, "vi-VN")[0] == decomposed.replace("Ngh", "Ng", 1)
+    kept = "Ông nghĩ rằng nghỉ ngơi là việc nghiêm túc."
+    assert _prepare_voxcpm_input(kept, "vi-VN")[0] == kept
+    assert _prepare_voxcpm_input(price, "en-US")[0] == price
 
 
 def test_voxcpm_speakable_paren_groups():
